@@ -359,7 +359,7 @@ denise_sprites sprm0
   .reg_address_in(reg_address_in),
   .hpos(hpos),
   .data_in(data_in),
-  .chip48(chip48),
+  .chip48(48'd0), // karabas (nanomig-aga): no 64-bit sprites (FMODE of the sprites), ~1150 LUTs; the bitplanes have it
   .sprena(display_ena | brdsprt),
   .esprm(esprm),
   .osprm(osprm),

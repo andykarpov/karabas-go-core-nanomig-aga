@@ -22,8 +22,10 @@
  - the bus has no IORDY, so a data block has to be in the buffer before DRQ: one sector per block
    (IDENTIFY word 47 = 1). READ / WRITE MULTIPLE work with SET MULTIPLE 0 or 1;
  - commands: IDENTIFY, READ SECTORS, READ MULTIPLE, WRITE SECTORS, WRITE MULTIPLE, READ VERIFY,
-   INITIALIZE DEVICE PARAMETERS (the CHS translation), SET MULTIPLE, the non-data commands that
-   need no action (recalibrate, seek, power, flush, set features, diagnostics); others abort.
+   INITIALIZE DEVICE PARAMETERS (the CHS translation), SET MULTIPLE, FORMAT TRACK (its block of the
+   sector table is taken and dropped: the sectors of an image are there already; the IDEFS of the
+   Archimedes formats a disc with it), the non-data commands that need no action (recalibrate,
+   seek, power, flush, set features, diagnostics); others abort.
    CHS and LBA28 addressing;
  - the geometry: at mount the RDB in sector 0 (cylinders, sectors, heads as NanoMig takes them)
    if it fits CHS (heads 1-16, sectors 1-255, cylinders < 65536), else 16 heads, 63 sectors and
@@ -37,7 +39,10 @@
 
 module hdf_ata #(
 	parameter DEF_HEADS = 5'd16,
-	parameter DEF_SPT = 8'd63
+	parameter DEF_SPT = 8'd63,
+	parameter SYNC_BUS = 0,
+	parameter ENABLE_RDB = 1,    // 0: no RDB in sector 0 is looked for (not an Amiga): the default geometry
+	parameter TWO_DEVICES = 1    // karabas (nanomig-aga): 0 = device 0 only, the per-device state of device 1 is not built
 ) (
 	input wire clk,
 	input wire reset,          // power on: forgets the image
@@ -52,7 +57,7 @@ module hdf_ata #(
 	input wire rd_n,
 	input wire wr_n,
 	input wire [15:0] din,
-	output reg [15:0] dout = 16'd0,
+	output wire [15:0] dout,
 
 	// the images: two sdc indices of img_sdc, [0] device 0, [1] device 1 (busy, done, error and
 	// the strobe of these indices only)
@@ -83,6 +88,7 @@ localparam ST_FETCH = 4'd7;   // read: the sector into the buffer
 localparam ST_DRQIN = 4'd8;   // read: the host takes the buffer
 localparam ST_DRQOUT = 4'd9;  // write: the host fills the buffer
 localparam ST_STORE = 4'd10;  // write: the buffer to the image
+localparam ST_CALC3 = 4'd11;
 
 localparam OP_READ = 2'd0;
 localparam OP_WRITE = 2'd1;
@@ -100,6 +106,9 @@ wire rd_end = rd_n & ~rd_n_d;
 wire wr_end = wr_n & ~wr_n_d;
 wire cs0 = !cs_n[0] && cs_n[1];
 wire cs1 = !cs_n[1] && cs_n[0];
+
+wire rd_trig = SYNC_BUS ? (!rd_n) : rd_end;
+wire wr_trig = SYNC_BUS ? (!wr_n) : wr_end;
 
 //---------- Image and geometry ------------
 
@@ -133,13 +142,15 @@ reg [7:0] r_cyl_hi = 8'h00;
 reg [7:0] r_head = 8'h00;     // device / head
 reg       r_srst = 1'b0;      // device control SRST
 
-wire       sel = r_head[4];   // the selected device (DEV)
+wire       sel_dev = r_head[4]; // the selected device (DEV)
+// karabas (nanomig-aga): the index of the per-device state, constant 0 with one device
+wire       sel = TWO_DEVICES ? sel_dev : 1'b0;
 wire       lba_mode = r_head[6];
-wire       here = sel ? present[1] : (present[0] && dev0_en);
+wire       here = sel_dev ? (TWO_DEVICES && present[1]) : (present[0] && dev0_en);
 wire       examining = (state == ST_GEO || state == ST_GEO_DIV);
 wire [7:0] status = (!geo_ok[sel] || examining) ? 8'h80 : r_status[sel];
-assign dev = sel;
-assign dev1_here = present[1];
+assign dev = sel_dev;
+assign dev1_here = TWO_DEVICES && present[1];
 
 // the geometry of the selected device
 wire [31:0] s_total = total[sel];
@@ -218,9 +229,11 @@ wire [31:0] cap = (s_total[31:28] != 4'd0) ? 32'h0FFFFFFF : s_total;
 //---------- Commands ------------
 
 reg  [1:0]  op = OP_READ;
+reg         fmt = 1'b0;       // FORMAT TRACK: the block of ST_DRQOUT is not stored
 reg  [8:0]  left = 9'd0;      // sectors of the command, this one included
 reg  [31:0] lba = 32'd0;
 reg  [20:0] chs_t = 21'd0;
+reg  [28:0] chs_p = 29'd0;     // chs_t * spt, a clock of its own (the multiplier and the adder in one clock miss 50 MHz)
 reg         pend_reset = 1'b0;
 reg         sdc_wait = 1'b0;  // the request of this index is with img_sdc
 reg         geo_rd = 1'b0;    // the request is the sector 0 of a mount
@@ -286,35 +299,56 @@ endtask
 wire tf_ok = (state == ST_IDLE || state == ST_DRQIN || state == ST_DRQOUT || examining);
 // a command can start when no command runs, or one waits for the host (it is dropped)
 wire cmd_ok = (state == ST_IDLE || state == ST_DRQIN || state == ST_DRQOUT) && !mnt[sel] && geo_ok[sel];
-wire cmd_start = !reset && !(pend_reset && !sdc_wait) && wr_end && cs0 && a == 3'd7 && here && cmd_ok;
+wire cmd_start = !reset && !(pend_reset && !sdc_wait) && wr_trig && cs0 && a == 3'd7 && here && cmd_ok;
+
+reg [15:0] dout_reg = 16'd0;
+
+wire [15:0] dout_comb =
+	!here ? 16'h0000 :
+	cs0 ? (
+		(a == 3'd0) ? q :
+		(a == 3'd1) ? { 8'h00, r_err[sel] } :
+		(a == 3'd2) ? { 8'h00, r_count } :
+		(a == 3'd3) ? { 8'h00, r_sector } :
+		(a == 3'd4) ? { 8'h00, r_cyl_lo } :
+		(a == 3'd5) ? { 8'h00, r_cyl_hi } :
+		(a == 3'd6) ? { 8'h00, r_head } :
+		{ 8'h00, status }
+	) :
+	(cs1 && a == 3'd6) ? { 8'h00, status } :
+	16'h0000;
+
+assign dout = SYNC_BUS ? dout_comb : dout_reg;
 
 integer i;
 always @(posedge clk) begin
 	we <= 1'b0;
 
 	// register reads (any state: the host sees BSY while a command runs)
-	if (!here)
-		dout <= 16'h0000;
-	else if (cs0) begin
-		case (a)
-			3'd0: dout <= q;
-			3'd1: dout <= { 8'h00, r_err[sel] };
-			3'd2: dout <= { 8'h00, r_count };
-			3'd3: dout <= { 8'h00, r_sector };
-			3'd4: dout <= { 8'h00, r_cyl_lo };
-			3'd5: dout <= { 8'h00, r_cyl_hi };
-			3'd6: dout <= { 8'h00, r_head };
-			default: dout <= { 8'h00, status };
-		endcase
+	if (!SYNC_BUS) begin
+		if (!here)
+			dout_reg <= 16'h0000;
+		else if (cs0) begin
+			case (a)
+				3'd0: dout_reg <= q;
+				3'd1: dout_reg <= { 8'h00, r_err[sel] };
+				3'd2: dout_reg <= { 8'h00, r_count };
+				3'd3: dout_reg <= { 8'h00, r_sector };
+				3'd4: dout_reg <= { 8'h00, r_cyl_lo };
+				3'd5: dout_reg <= { 8'h00, r_cyl_hi };
+				3'd6: dout_reg <= { 8'h00, r_head };
+				default: dout_reg <= { 8'h00, status };
+			endcase
+		end
+		else if (cs1 && a == 3'd6)
+			dout_reg <= { 8'h00, status };
+		else
+			dout_reg <= 16'h0000;
 	end
-	else if (cs1 && a == 3'd6)
-		dout <= { 8'h00, status };
-	else
-		dout <= 16'h0000;
 
 	// mount: size 0 is an eject
 	for (i = 0; i < 2; i = i + 1)
-		if (img_mounted[i]) begin
+		if (img_mounted[i] && (TWO_DEVICES || i == 0)) begin
 			present[i] <= (img_size[40:9] != 32'd0);
 			total[i] <= img_size[40:9];
 			geo_ok[i] <= 1'b0;
@@ -336,7 +370,7 @@ always @(posedge clk) begin
 		end
 		else
 			wd[7:0] <= sdc_byte_in_data;
-		if (geo_rd) begin
+		if (ENABLE_RDB && geo_rd) begin
 			case (sdc_byte_addr)
 				9'd0: rdb_ok <= (sdc_byte_in_data == "R");
 				9'd1: if (sdc_byte_in_data != "D") rdb_ok <= 1'b0;
@@ -351,7 +385,7 @@ always @(posedge clk) begin
 	end
 
 	// task file writes
-	if (wr_end && cs0 && tf_ok && a != 3'd0 && a != 3'd7) begin
+	if (wr_trig && cs0 && tf_ok && a != 3'd0 && a != 3'd7) begin
 		case (a)
 			3'd2: r_count <= din[7:0];
 			3'd3: r_sector <= din[7:0];
@@ -361,7 +395,7 @@ always @(posedge clk) begin
 			default: ; // features
 		endcase
 	end
-	if (wr_end && cs1 && a == 3'd6) begin
+	if (wr_trig && cs1 && a == 3'd6) begin
 		r_srst <= din[2];
 		if (din[2] && !r_srst)
 			pend_reset <= 1'b1;
@@ -402,7 +436,7 @@ always @(posedge clk) begin
 		ST_IDLE:
 			if (mnt != 2'b00 && !cmd_start) begin
 				// a new image: read its sector 0 for the RDB (device 0 first)
-				gdev <= !mnt[0];
+				gdev <= TWO_DEVICES ? !mnt[0] : 1'b0;
 				mnt[!mnt[0]] <= 1'b0;
 				geo_ok[!mnt[0]] <= 1'b0; // mounted again while its last image was examined
 				rdb_ok <= 1'b0;
@@ -417,7 +451,7 @@ always @(posedge clk) begin
 			if (sdc_done) begin
 				sdc_wait <= 1'b0;
 				geo_rd <= 1'b0;
-				if (rdb_ok && !sdc_error && rdb_cyl[31:16] == 16'd0 && rdb_cyl[15:0] != 16'd0 &&
+				if (ENABLE_RDB && rdb_ok && !sdc_error && rdb_cyl[31:16] == 16'd0 && rdb_cyl[15:0] != 16'd0 &&
 				    rdb_spt[31:8] == 24'd0 && rdb_spt[7:0] != 8'd0 &&
 				    rdb_heads[31:5] == 27'd0 && rdb_heads[4:0] != 5'd0 && rdb_heads[4:0] <= 5'd16) begin
 					id_cyl[gdev] <= rdb_cyl[15:0];
@@ -468,10 +502,15 @@ always @(posedge clk) begin
 		end
 
 		ST_CALC2: begin
+			chs_p <= chs_t * s_spt;
+			state <= ST_CALC3;
+		end
+
+		ST_CALC3: begin
 			if (lba_mode)
 				lba <= { 4'd0, r_head[3:0], r_cyl_hi, r_cyl_lo, r_sector };
 			else
-				lba <= chs_t * s_spt + r_sector - 32'd1;
+				lba <= chs_p + r_sector - 32'd1;
 			state <= ST_CHECK;
 		end
 
@@ -514,7 +553,7 @@ always @(posedge clk) begin
 			end
 
 		ST_DRQIN:
-			if (rd_end && cs0 && a == 3'd0 && here) begin
+			if (rd_trig && cs0 && a == 3'd0 && here) begin
 				ptr <= ptr + 8'd1;
 				if (ptr == 8'd255) begin
 					if (op == OP_IDENT || left == 9'd1) begin
@@ -534,12 +573,16 @@ always @(posedge clk) begin
 			end
 
 		ST_DRQOUT:
-			if (wr_end && cs0 && a == 3'd0 && here) begin
+			if (wr_trig && cs0 && a == 3'd0 && here) begin
 				we <= 1'b1;
 				wa <= ptr;
 				wd <= din;
 				ptr <= ptr + 8'd1;
-				if (ptr == 8'd255) begin
+				if (ptr == 8'd255 && fmt) begin
+					set_st(ST_OK);
+					state <= ST_IDLE;
+				end
+				else if (ptr == 8'd255) begin
 					sdc_sector <= lba;
 					sdc_wr <= sel ? 2'b10 : 2'b01;
 					sdc_wait <= 1'b1;
@@ -577,6 +620,7 @@ always @(posedge clk) begin
 	if (cmd_start) begin
 		set_err(8'h00);
 		left <= (r_count == 8'd0) ? 9'd256 : { 1'b0, r_count };
+		fmt <= 1'b0;
 		casez (din[7:0])
 			8'hEC: begin // IDENTIFY DEVICE
 				op <= OP_IDENT;
@@ -598,6 +642,13 @@ always @(posedge clk) begin
 				op <= OP_VERIFY;
 				set_st(ST_BSY);
 				state <= ST_CALC1;
+			end
+			8'h50: begin // FORMAT TRACK: the sector table, then done
+				op <= OP_WRITE;
+				fmt <= 1'b1;
+				ptr <= 8'd0;
+				set_st(ST_DRQ);
+				state <= ST_DRQOUT;
 			end
 			8'h91: begin // INITIALIZE DEVICE PARAMETERS
 				cur_spt[sel] <= r_count;

@@ -221,10 +221,9 @@ wire mcu_int;
 assign MCU_IO[1] = mcu_int;
 assign MCU_IO[0] = 1'bz;
 assign MCU_IO[5:2] = 4'bzzzz;
-
 // the switches: the index of an item in "osd" of core.json (the DF items of Mini G 0-3): 4 HDD0,
-// 8 Chipset, 9 Chip RAM, 10 Slow RAM, 11 Fast RAM, 12 Video, 13 Reset; defaults HDD0 CF card, Slow
-// RAM 512K
+// 7 Chipset, 8 Chip RAM, 9 Slow RAM, 10 Fast RAM, 11 Video, 12 Reset (nanomig-aga: no HDF1 item);
+// defaults HDD0 CF card, Chipset AGA, Chip RAM 2M, Slow RAM none
 kg_mcu2 #(
 	.SW_N(14),
 	.SW_INIT({ 24'd0, 8'd1, 24'd0, 8'd1, 32'd0 }),
@@ -297,12 +296,12 @@ always @(posedge clk_sys) if (ms_wr) ms_upd <= ~ms_upd;
 //---------- Soft switches (the SW registers of kg_mcu2) ------------
 
 wire [1:0] sw_hdd = sw[4*8 +: 2];       // IDE device 0 (Gayle): 0 = off, 1 = the CF card, 2 = the HDF0 image
-wire [1:0] sw_chipset = sw[8*8 +: 2];   // 0 = OCS-A500, 1 = OCS-A1000, 2 = ECS, 3 = AGA
-wire [1:0] sw_chipmem = sw[9*8 +: 2];   // 0 = 512K, 1 = 1M, 2 = 1.5M, 3 = 2M
-wire [1:0] sw_slowmem = sw[10*8 +: 2];  // 0 = none, 1 = 512K, 2 = 1M, 3 = 1.5M
-wire [1:0] sw_fastmem = sw[11*8 +: 2];  // Zorro II fast RAM (sdram): 0 = none, 1 = 2M, 2 = 4M, 3 = 8M
-wire       sw_ntsc = sw[12*8];
-wire       sw_reset = sw[13*8];
+wire [1:0] sw_chipset = sw[7*8 +: 2];   // 0 = OCS-A500, 1 = OCS-A1000, 2 = ECS, 3 = AGA
+wire [1:0] sw_chipmem = sw[8*8 +: 2];   // 0 = 512K, 1 = 1M, 2 = 1.5M, 3 = 2M
+wire [1:0] sw_slowmem = sw[9*8 +: 2];   // 0 = none, 1 = 512K, 2 = 1M, 3 = 1.5M
+wire [1:0] sw_fastmem = sw[10*8 +: 2];  // Zorro II fast RAM (sdram): 0 = none, 1 = 2M, 2 = 4M, 3 = 8M
+wire       sw_ntsc = sw[11*8];
+wire       sw_reset = sw[12*8];  // nanomig-aga: no HDF1 item (6), the indices after it moved down
 
 //---------- Keyboard and mouse ------------
 
@@ -384,6 +383,11 @@ wire [7:0] red, green, blue;
 wire [14:0] audio_left, audio_right;
 
 wire [15:0] ram_dout;
+// AGA wide fetch (FMODE 1 / 3): the 3 words after the one in ram_dout. FIT STAND-IN until
+// phase 2 (the SRAM sequencer): a shift of the read words, so that XST keeps the 64-bit
+// bitplane and sprite paths for the fit check; the data are not the right ones yet.
+reg  [47:0] chip48 = 48'd0;
+always @(posedge clk_sys) chip48 <= { chip48[31:0], ram_dout };
 wire [23:1] ram_a;
 wire _ram_bhe, _ram_ble, _ram_we, _ram_oe;
 reg  [15:0] ram_din;
@@ -486,7 +490,7 @@ nanomig nanomig(
 
 	.ram_data(ram_dout),
 	.ramdata_in(ram_din),
-	.chip48(48'd0),
+	.chip48(chip48),
 	.refresh(),
 	.ram_address(ram_a),
 	._ram_bhe(_ram_bhe),
@@ -525,7 +529,7 @@ assign WD = (cf_oe && cf_sel) ? cf_dout : 16'bzzzzzzzzzzzzzzzz;
 
 //---------- HDF images: ATA devices 0 and 1 on the IDE bus of gayle_cf (sdc index 4, 5) ------------
 
-hdf_ata hdf_ata(
+hdf_ata #(.TWO_DEVICES(0)) hdf_ata( // nanomig-aga: HDF0 only (local copy of the modules one)
 	.clk(clk_sys),
 	.reset(areset),
 	.ata_reset(~WRESET_N),
