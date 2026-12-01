@@ -456,7 +456,7 @@ assign memcfg = {memory_config[7],memory_config[5:0]};
 always @(posedge clk) if (clk7_en && reset) ntsc <= chipset_config[1];
 
 assign ide_ena  = ide_config[0];
-assign ide_fast = ~ide_config[5] & cpucfg[1];
+assign ide_fast = 1'b0; // karabas: no fast IDE of MiSTer (cpu_wrapper), Gayle stays on with the 68020 (was ~ide_config[5] & cpucfg[1])
 
 //--------------------------------------------------------------------------------------
 

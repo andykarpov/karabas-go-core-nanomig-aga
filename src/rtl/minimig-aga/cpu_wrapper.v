@@ -240,13 +240,14 @@ TG68KdotC_Kernel
 // verilator runs the verilog translated variant which doesn't support configuration but
 // is hard coded for full configurability (all configs set to 2)
 #(
-	// karabas: a plain 68000 (Amiga 500) to fit the XC6SLX25; the 68020 features are not built
-	.sr_read(0),        // 0=>user,   1=>privileged,    2=>switchable with CPU(0)
-	.vbr_stackframe(0), // 0=>no,     1=>yes/extended,  2=>switchable with CPU(0)
-	.extaddr_mode(0),   // 0=>no,     1=>yes,           2=>switchable with CPU(1)
-	.mul_mode(0),       // 0=>16Bit,  1=>32Bit,         2=>switchable with CPU(1),  3=>no MUL,
-	.div_mode(0),       // 0=>16Bit,  1=>32Bit,         2=>switchable with CPU(1),  3=>no DIV,
-	.bitfield(0)        // 0=>no,     1=>yes,           2=>switchable with CPU(1)
+	// karabas: a fixed 68020 (Amiga 1200, 68EC020: 24-bit addresses); not switchable, which costs
+	// less than the switchable (2) variants
+	.sr_read(1),        // 0=>user,   1=>privileged,    2=>switchable with CPU(0)
+	.vbr_stackframe(1), // 0=>no,     1=>yes/extended,  2=>switchable with CPU(0)
+	.extaddr_mode(1),   // 0=>no,     1=>yes,           2=>switchable with CPU(1)
+	.mul_mode(1),       // 0=>16Bit,  1=>32Bit,         2=>switchable with CPU(1),  3=>no MUL,
+	.div_mode(1),       // 0=>16Bit,  1=>32Bit,         2=>switchable with CPU(1),  3=>no DIV,
+	.bitfield(1)        // 0=>no,     1=>yes,           2=>switchable with CPU(1)
 )
 `endif
 cpu_inst_p

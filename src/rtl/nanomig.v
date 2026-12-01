@@ -28,9 +28,9 @@ module nanomig #(
    // video
    output	 hs, // horizontal sync
    output	 vs, // vertical sync
-   output [3:0]	 r,
-   output [3:0]	 g,
-   output [3:0]	 b,
+   output [7:0]	 r, // karabas: 8 bits per colour for AGA
+   output [7:0]	 g, // karabas: 8 bits per colour for AGA
+   output [7:0]	 b, // karabas: 8 bits per colour for AGA
 
    input [7:0]	 memory_config,
    input [2:0]	 fastram_config,
@@ -188,7 +188,7 @@ wire [23:1] chip_addr;
 
 wire	    ovl;
    
-wire [1:0] cpucfg = 2'b00;     // 68020=11
+wire [1:0] cpucfg = 2'b11;     // 68020=11 // karabas: the AGA core has a 68020
 // cache bits: dcache, kick, chip
 // wire [2:0] cachecfg = { 1'b0, ~ovl, 1'b0 };
 wire [2:0] cachecfg = 3'b000;  // no turbo chip and kick, no caches   
@@ -1088,9 +1088,10 @@ wire ide_write = (!ide_exec_cnt[0] && (
 wire [7:0] red, green, blue;   
 wire	   hbl, vbl;
 wire [8:0] htotal;   
-wire [3:0] r_in = (hbl||vbl)?4'h0:red[7:4];
-wire [3:0] g_in = (hbl||vbl)?4'h0:green[7:4];
-wire [3:0] b_in = (hbl||vbl)?4'h0:blue[7:4];   
+// karabas: all 8 bits of the AGA palette go to the scan doubler
+wire [7:0] r_in = (hbl||vbl)?8'h0:red;
+wire [7:0] g_in = (hbl||vbl)?8'h0:green;
+wire [7:0] b_in = (hbl||vbl)?8'h0:blue;   
 
 wire [1:0] res;   
 wire	   hs_in, vs_in;   
@@ -1244,7 +1245,7 @@ minimig #(.FLOPPY_EXT(FLOPPY_EXT)) minimig
 	.rtc_rdata    ( rtc_rdata       )
 );
 
-Amber AMBER
+Amber #(.DW(8)) AMBER // karabas: 24-bit colour
 (
 	.clk28m(clk_sys),
 	.lr_filter(video_config[3:2]),	//interpolation filters settings for low resolution

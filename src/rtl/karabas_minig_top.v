@@ -297,7 +297,7 @@ always @(posedge clk_sys) if (ms_wr) ms_upd <= ~ms_upd;
 //---------- Soft switches (the SW registers of kg_mcu2) ------------
 
 wire [1:0] sw_hdd = sw[4*8 +: 2];       // IDE device 0 (Gayle): 0 = off, 1 = the CF card, 2 = the HDF0 image
-wire [1:0] sw_chipset = sw[8*8 +: 2];   // 0 = OCS-A500, 1 = OCS-A1000, 2 = ECS
+wire [1:0] sw_chipset = sw[8*8 +: 2];   // 0 = OCS-A500, 1 = OCS-A1000, 2 = ECS, 3 = AGA
 wire [1:0] sw_chipmem = sw[9*8 +: 2];   // 0 = 512K, 1 = 1M, 2 = 1.5M, 3 = 2M
 wire [1:0] sw_slowmem = sw[10*8 +: 2];  // 0 = none, 1 = 512K, 2 = 1M, 3 = 1.5M
 wire [1:0] sw_fastmem = sw[11*8 +: 2];  // Zorro II fast RAM (sdram): 0 = none, 1 = 2M, 2 = 4M, 3 = 8M
@@ -380,7 +380,7 @@ wire [15:0] fastram_dout, fastram_din;
 
 wire clk7_en, clk7n_en;
 wire hs, vs;
-wire [3:0] red, green, blue;
+wire [7:0] red, green, blue;
 wire [14:0] audio_left, audio_right;
 
 wire [15:0] ram_dout;
@@ -388,7 +388,8 @@ wire [23:1] ram_a;
 wire _ram_bhe, _ram_ble, _ram_we, _ram_oe;
 reg  [15:0] ram_din;
 
-wire [5:0] chipset_config = { 1'b0, sw_chipset, sw_ntsc, 1'b0 };
+// { -, aga, ecs, a1k, ntsc, - } (minimig.v: ecs = |[4:3], aga = [4]); master had sw_chipset in [3:2]
+wire [5:0] chipset_config = { 1'b0, sw_chipset == 2'd3, sw_chipset == 2'd2, sw_chipset == 2'd1, sw_ntsc, 1'b0 };
 wire [7:0] memory_config = { 4'b0000, sw_slowmem, sw_chipmem };
 wire [2:0] fastram_config = { 1'b0, sw_fastmem };
 wire [3:0] floppy_config = { drives, 2'b00 }; // drives - 1, no write protect, no turbo
@@ -725,7 +726,7 @@ wire video_de = (hcnt >= H_START) && (hcnt < H_START + 720) && (vcnt >= V_START)
 reg [23:0] hdmi_rgb;
 reg hdmi_hs, hdmi_vs, hdmi_de;
 always @(posedge clk_sys) begin
-	hdmi_rgb <= !video_de ? 24'h000000 : { red, red, green, green, blue, blue };
+	hdmi_rgb <= !video_de ? 24'h000000 : { red, green, blue };
 	hdmi_hs <= hs;
 	hdmi_vs <= vs;
 	hdmi_de <= video_de;
