@@ -199,10 +199,10 @@ wire [31:0] l2_ld_addr;
 wire l2_ld_active, l2_ld_wr;
 wire [12*8-1:0] sw;
 // the IDE drives of the MiST scheme: gayle / ide.v of minimig <-> the HDD target of kg_mcu2
-wire hdd_cmd_req, hdd_dat_req, hdd_cdda_req;
+wire hdd_cmd_req, hdd_dat_req;
 wire [2:0] hdd_addr;
 wire [15:0] hdd_data_out, hdd_data_in;
-wire hdd_wr, hdd_status_wr, hdd_data_wr, hdd_data_rd, hdd_cdda_wr;
+wire hdd_wr, hdd_status_wr, hdd_data_wr, hdd_data_rd;
 wire osd_wr, osd_en, osd_zoom;
 wire [11:0] osd_waddr;
 wire [7:0] osd_wdata;
@@ -283,10 +283,10 @@ kg_mcu2 #(
 	.RTC_A({ 4'h0, rtc_a }), .RTC_DI({ 4'h0, rtc_wdata }), .RTC_CS(rtc_wr), .RTC_WR_N(~rtc_wr), .RTC_DO(rtc_rdata8),
 	.MATRIX_CMD(matrix_cmd), .MATRIX_CMD_WR(matrix_cmd_wr), .DEBUG_ADDR(16'd0), .DEBUG_DATA(16'd0),
 	.RPC_A(11'd0), .RPC_WE(1'b0), .RPC_WD(8'd0), .RPC_RD(),
-	.HDD_CE(1'b1), .HDD_CMD_REQ(hdd_cmd_req), .HDD_DAT_REQ(hdd_dat_req), .HDD_CDDA_REQ(hdd_cdda_req),
+	.HDD_CE(1'b1), .HDD_CMD_REQ(hdd_cmd_req), .HDD_DAT_REQ(hdd_dat_req), .HDD_CDDA_REQ(1'b0),
 	.HDD_DATA_IN(hdd_data_in), .HDD_ADDR(hdd_addr), .HDD_DATA_OUT(hdd_data_out), .HDD_WR(hdd_wr),
 	.HDD_STATUS_WR(hdd_status_wr), .HDD_DATA_WR(hdd_data_wr), .HDD_DATA_RD(hdd_data_rd),
-	.HDD_CDDA_WR(hdd_cdda_wr),
+	.HDD_CDDA_WR(),
 
 	.FT_SPI_ON(), .FT_VGA_ON(), .FT_RESET(), .FT_SCK(), .FT_MOSI(), .FT_MISO(1'b1), .FT_CS_N(),
 	.SD2_SCK(), .SD2_MOSI(), .SD2_MISO(1'b1), .SD2_CS_N()
@@ -528,34 +528,6 @@ assign WWR_N = 1'b1;
 assign WRESET_N = 1'b0;
 assign WD = 16'bzzzzzzzzzzzzzzzz;
 
-//---------- CD audio of the ATAPI drive (cdda_fifo of MinimigAGA-MiST) ------------
-
-// 44.1 kHz clock enable: clk_sys = 85 MHz / 3 exactly, so 44100 * 3 / 85 MHz per clock
-reg cen_44100 = 1'b0;
-reg [26:0] cen_44100_cnt = 27'd0;
-always @(posedge clk_sys) begin
-	cen_44100 <= 1'b0;
-	if (cen_44100_cnt >= 27'd85000000 - 27'd132300) begin
-		cen_44100_cnt <= cen_44100_cnt + 27'd132300 - 27'd85000000;
-		cen_44100 <= 1'b1;
-	end
-	else
-		cen_44100_cnt <= cen_44100_cnt + 27'd132300;
-end
-
-wire [15:0] cdda_l, cdda_r;
-cdda_fifo cdda_fifo(
-	.clk_sys(clk_sys),
-	.clk_en(1'b1),
-	.cen_44100(cen_44100),
-	.reset(cpu_reset),
-	.hdd_cdda_req(hdd_cdda_req),
-	.hdd_cdda_wr(hdd_cdda_wr),
-	.hdd_data_out(hdd_data_out),
-	.cdda_l(cdda_l),
-	.cdda_r(cdda_r)
-);
-
 //---------- Fast RAM: the sdram at clk_sys, its clock inverted ------------
 
 fastram_sdram fastram_sdram(
@@ -763,21 +735,8 @@ audio_filter audio_filter(
 	.out_r(paula_r)
 );
 
-// + the CD audio at -6 dB (the level of Paula), clipped
-function [15:0] mix_sat;
-	input [15:0] a;
-	input [15:0] b;
-	reg [16:0] sum;
-	begin
-		sum = { a[15], a } + { {2{b[15]}}, b[15:1] };
-		mix_sat = (sum[16] != sum[15]) ? (sum[16] ? 16'h8000 : 16'h7FFF) : sum[15:0];
-	end
-endfunction
-reg [15:0] audio_l = 16'd0, audio_r = 16'd0;
-always @(posedge clk_sys) begin
-	audio_l <= mix_sat(paula_l, cdda_l);
-	audio_r <= mix_sat(paula_r, cdda_r);
-end
+// karabas (nanomig-aga): no CD audio (no ATAPI, see ide.v)
+wire [15:0] audio_l = paula_l, audio_r = paula_r;
 
 // level meters of the mcu
 audio_peaks audio_peaks(
@@ -802,7 +761,10 @@ kg_l2_osd_overlay osd (
 	.rgb_o(osd_rgb), .hs_o(osd_hs), .vs_o(osd_vs), .de_o(osd_de)
 );
 
-zhdmi_top #(.SAMPLERATE(48000)) zhdmi_top(
+// karabas (nanomig-aga): OUTPUT_REG: the TMDS words registered before the serializers (one clock of
+// latency, the same for the three channels), as in the other cores near 99 % slices. Build 26120203 routed
+// with it; whether it helps routing here was not shown (without it the same netlist was not tried)
+zhdmi_top #(.SAMPLERATE(48000), .OUTPUT_REG(1)) zhdmi_top(
 	.clk(clk_sys),
 	.ds80(1'b0),
 	.reset(areset),
@@ -810,7 +772,10 @@ zhdmi_top #(.SAMPLERATE(48000)) zhdmi_top(
 	.vga_hs(osd_hs),
 	.vga_vs(osd_vs),
 	.vga_de(osd_de),
-	.audio_en(~dvi_only),
+	// karabas (nanomig-aga): DVI only, no HDMI audio (user decision 2026-12-02, to free room for the MiST
+	// IDE scheme): a constant 0 trims the data island path (signaling, packetizer, TMDS encoders) of
+	// zhdmi_tx, about 1,000 FF and 300 slices. The audio stays on the PCM5102. Was: ~dvi_only
+	.audio_en(1'b0),
 	.audio_l(audio_l),
 	.audio_r(audio_r),
 	.tmds_p(TMDS_P),

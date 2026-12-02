@@ -243,7 +243,10 @@ always @(posedge clk)
 			dev <= {sel_secondary, data_in[12]};
 	end
 
-assign packet_state_change = busy && hdd_status_wr && hdd_data_out[5];
+// karabas (nanomig-aga): no ATAPI (packet commands, CD-ROM), user decision 2026-12-02 to free room on the
+// XC6SLX25 (the core did not route; this cut alone did not make it route); packet_state stays IDLE and XST
+// trims the packet logic
+assign packet_state_change = 1'b0; // was: busy && hdd_status_wr && hdd_data_out[5]
 
 // bytes count in a packet
 always @(posedge clk)
