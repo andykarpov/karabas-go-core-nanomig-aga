@@ -209,22 +209,17 @@ assign adkconr[15:0] = (reg_address_in[8:1]==ADKCONR[8:1]) ? {1'b0,adkcon[14:0]}
 
 //--------------------------------------------------------------------------------------
 
-//instantiate uart
-paula_uart pu1
-(
-	.clk(clk),
-	.clk7_en (clk7_en),
-	.reset(reset),
-	.rga_i(reg_address_in),
-	.data_i(data_in),
-	.data_o(uartdata_out),
-	.uartbrk(adkcon[11]),
-	.rbfmirror(rbfmirror),
-	.rxint(rxint),
-	.txint(txint),
-	.rxd(rxd),
-	.txd(txd)
-);
+// karabas (nanomig-aga): no serial port, to fit AGA and the 68020 into the XC6SLX25 (paula_uart is
+// ~130 LUTs). SERDATR reads TBE and TSRE (transmitter empty), and a SERDAT write gives the TBE
+// interrupt, so software that writes to the port does not wait forever; nothing is received.
+reg uart_txint = 1'b0;
+always @(posedge clk)
+	if (clk7_en)
+		uart_txint <= !reset && (reg_address_in[8:1] == 8'h18); // SERDAT ($030)
+assign uartdata_out = (reg_address_in[8:1] == 8'h0c) ? 16'h3000 : 16'h0000; // SERDATR ($018)
+assign txint = uart_txint;
+assign rxint = 1'b0;
+assign txd = 1'b1;
 
 //instantiate interrupt controller
 paula_intcontroller pi1

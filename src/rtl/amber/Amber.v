@@ -43,6 +43,9 @@
 `define SCANLINES
 
 module Amber
+#(
+	parameter DW = 4	// karabas: bits per colour (8 for AGA)
+)
 (	
 	input 	clk28m,
 	input	[1:0] lr_filter,		//interpolation filters settings for low resolution
@@ -51,31 +54,36 @@ module Amber
 	input	[8:1] htotal,			//video line length
 	input	hires,				//display is in hires mode (from bplcon0)
 	input	dblscan,			//enable VGA output (enable scandoubler)
-	input 	[3:0] red_in, 			//red componenent video in
-	input 	[3:0] green_in,  		//green component video in
-	input 	[3:0] blue_in,			//blue component video in
+	input 	[DW-1:0] red_in, 		//red componenent video in
+	input 	[DW-1:0] green_in,  		//green component video in
+	input 	[DW-1:0] blue_in,		//blue component video in
 	input	_hsync_in,			//horizontal synchronisation in
 	input	_vsync_in,			//vertical synchronisation in
 	input	_csync_in,			//composite synchronization in
-	output 	reg [3:0] red_out, 		//red componenent video out
-	output 	reg [3:0] green_out,  	        //green component video out
-	output 	reg [3:0] blue_out,		//blue component video out
+	output 	reg [DW-1:0] red_out, 	//red componenent video out
+	output 	reg [DW-1:0] green_out,  	//green component video out
+	output 	reg [DW-1:0] blue_out,		//blue component video out
 	output	reg _hsync_out,			//horizontal synchronisation out
 	output	reg _vsync_out			//vertical synchronisation out
 );
 
 //local signals
-reg 	[3:0] t_red;
-reg 	[3:0] t_green;
-reg 	[3:0] t_blue;
+// karabas: colour width DW (4 = OCS/ECS, 8 = the 24-bit AGA palette); one entry of the
+// line buffers is { hsync, red, green, blue } with DW+1 bits per colour (W bits)
+localparam C = DW + 1;
+localparam W = 3 * C + 1;
 
-reg 	[3:0] red_del;				//delayed by 70ns for horizontal interpolation
-reg 	[3:0] green_del;			//delayed by 70ns for horizontal interpolation
-reg 	[3:0] blue_del;				//delayed by 70ns for horizontal interpolation
+reg 	[DW-1:0] t_red;
+reg 	[DW-1:0] t_green;
+reg 	[DW-1:0] t_blue;
 
-wire 	[4:0] red;				//signal after horizontal interpolation
-wire	[4:0] green;				//signal after horizontal interpolation
-wire 	[4:0] blue;				//signal after horizontal interpolation
+reg 	[DW-1:0] red_del;			//delayed by 70ns for horizontal interpolation
+reg 	[DW-1:0] green_del;			//delayed by 70ns for horizontal interpolation
+reg 	[DW-1:0] blue_del;			//delayed by 70ns for horizontal interpolation
+
+wire 	[C-1:0] red;				//signal after horizontal interpolation
+wire	[C-1:0] green;				//signal after horizontal interpolation
+wire 	[C-1:0] blue;				//signal after horizontal interpolation
 
 reg	_hsync_in_del;				//delayed horizontal synchronisation input
 reg	hss;					//horizontal sync start
@@ -109,9 +117,9 @@ always @(posedge clk28m)
 	end
 
 //horizontal interpolation
-assign red   = hfilter ?   red_in +   red_del :   red_in*2;
-assign green = hfilter ? green_in + green_del : green_in*2;
-assign blue  = hfilter ?  blue_in +  blue_del :  blue_in*2;
+assign red   = hfilter ?   red_in +   red_del : {  red_in, 1'b0 }; // karabas: DW wide
+assign green = hfilter ? green_in + green_del : { green_in, 1'b0 };
+assign blue  = hfilter ?  blue_in +  blue_del : {  blue_in, 1'b0 };
 
 // line buffer write pointer
 always @(posedge clk28m)
@@ -146,10 +154,10 @@ always @(posedge clk28m)
 	if (hss)
 		vfilter <= hires ? hr_filter[1] : lr_filter[1];		//vertical interpolation enable
 
-reg [15:0] lbf [1023:0]/*synthesis syn_ramstyle = "block_ram"*/;	// line buffer for scan doubling (there are 908/910 hires pixels in every line)
-reg [15:0] lbfo;			// line buffer output register
-reg [15:0] lbfo2;			// compensantion for one clock delay of the second line buffer
-reg [15:0] lbfdo;			// delayed line buffer output register
+reg [W-1:0] lbf [1023:0]/*synthesis syn_ramstyle = "block_ram"*/;	// line buffer for scan doubling (there are 908/910 hires pixels in every line)
+reg [W-1:0] lbfo;			// line buffer output register
+reg [W-1:0] lbfo2;			// compensantion for one clock delay of the second line buffer
+reg [W-1:0] lbfdo;			// delayed line buffer output register
 
 // line buffer write and read
 always @(posedge clk28m) begin
@@ -157,11 +165,11 @@ always @(posedge clk28m) begin
    lbfo <= lbf[rd_ptr[9:0]];
 end
    
-reg [15:0] lbfd [1023:0]; // delayed line buffer for vertical interpolation
+reg [W-1:0] lbfd [1023:0]; // delayed line buffer for vertical interpolation
 
 //delayed line buffer read/write
 always @(posedge clk28m) begin : Amber_blk163
-   reg [15:0] lbfdoD;   
+   reg [W-1:0] lbfdoD;   
 
    // this originally read and wrote the same cell at a time. But gowin (at least 1.9.11)
    // fails to synthesize this. We thus write one cell "earlier" and delay the output word to
@@ -179,20 +187,20 @@ always @(posedge clk28m)
 // output pixel generation - vertical interpolation
 always @(posedge clk28m)
 begin
-		_hsync_out <= dblscan ? lbfo2[15] : _csync_in;
+		_hsync_out <= dblscan ? lbfo2[W-1] : _csync_in;
 		_vsync_out <= dblscan ? _vsync_in : 1'b1;
 
 		if (vfilter)
 		begin //vertical interpolation
-			t_red    <= ( lbfo2[14:10] + lbfdo[14:10] ) / 4;
-			t_green  <= ( lbfo2[9:5] + lbfdo[9:5] ) / 4;
-			t_blue   <= ( lbfo2[4:0] + lbfdo[4:0] ) / 4;
+			t_red    <= ( lbfo2[3*C-1:2*C] + lbfdo[3*C-1:2*C] ) / 4;
+			t_green  <= ( lbfo2[2*C-1:C] + lbfdo[2*C-1:C] ) / 4;
+			t_blue   <= ( lbfo2[C-1:0] + lbfdo[C-1:0] ) / 4;
 		end
 		else
 		begin //no vertical interpolation
-			t_red    <= lbfo2[14:11];
-			t_green  <= lbfo2[9:6];
-			t_blue   <= lbfo2[4:1];
+			t_red    <= lbfo2[3*C-1:2*C+1];
+			t_green  <= lbfo2[2*C-1:C+1];
+			t_blue   <= lbfo2[C-1:1];
 		end
 end
 

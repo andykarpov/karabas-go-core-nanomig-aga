@@ -28,9 +28,9 @@ module nanomig #(
    // video
    output	 hs, // horizontal sync
    output	 vs, // vertical sync
-   output [3:0]	 r,
-   output [3:0]	 g,
-   output [3:0]	 b,
+   output [7:0]	 r, // karabas: 8 bits per colour for AGA
+   output [7:0]	 g, // karabas: 8 bits per colour for AGA
+   output [7:0]	 b, // karabas: 8 bits per colour for AGA
 
    input [7:0]	 memory_config,
    input [2:0]	 fastram_config,
@@ -62,15 +62,17 @@ module nanomig #(
    output	 uart_tx,
    input	 uart_rx,
 		 
-   // karabas: the CF card slot of the board (IDE drive of gayle_cf.v)
-   output [2:0]	 cf_a,
-   output [1:0]	 cf_cs_n,
-   output	 cf_rd_n,
-   output	 cf_wr_n,
-   output	 cf_reset_n,
-   output [15:0] cf_dout,
-   output	 cf_oe,
-   input [15:0]	 cf_din,
+   // karabas (nanomig-aga): the IDE drives of the MiST scheme (gayle.v / ide.v of minimig.v), to the
+   // HDD target of the mcu link (was the CF card slot)
+   output	 hdd_cmd_req,
+   output	 hdd_dat_req,
+   input [2:0]	 hdd_addr,
+   input [15:0]	 hdd_data_out,
+   output [15:0] hdd_data_in,
+   input	 hdd_wr,
+   input	 hdd_status_wr,
+   input	 hdd_data_wr,
+   input	 hdd_data_rd,
 
    // karabas: the MSM6242B clock registers (minimig.v), in the mcu
    output [3:0]	 rtc_a,
@@ -188,7 +190,7 @@ wire [23:1] chip_addr;
 
 wire	    ovl;
    
-wire [1:0] cpucfg = 2'b00;     // 68020=11
+wire [1:0] cpucfg = 2'b11;     // 68020=11 // karabas: the AGA core has a 68020
 // cache bits: dcache, kick, chip
 // wire [2:0] cachecfg = { 1'b0, ~ovl, 1'b0 };
 wire [2:0] cachecfg = 3'b000;  // no turbo chip and kick, no caches   
@@ -1088,9 +1090,10 @@ wire ide_write = (!ide_exec_cnt[0] && (
 wire [7:0] red, green, blue;   
 wire	   hbl, vbl;
 wire [8:0] htotal;   
-wire [3:0] r_in = (hbl||vbl)?4'h0:red[7:4];
-wire [3:0] g_in = (hbl||vbl)?4'h0:green[7:4];
-wire [3:0] b_in = (hbl||vbl)?4'h0:blue[7:4];   
+// karabas: all 8 bits of the AGA palette go to the scan doubler
+wire [7:0] r_in = (hbl||vbl)?8'h0:red;
+wire [7:0] g_in = (hbl||vbl)?8'h0:green;
+wire [7:0] b_in = (hbl||vbl)?8'h0:blue;   
 
 wire [1:0] res;   
 wire	   hs_in, vs_in;   
@@ -1229,14 +1232,15 @@ minimig #(.FLOPPY_EXT(FLOPPY_EXT)) minimig
 	.ide_read     ( ide_read        ),
 	.ide_readdata ( ide_readdata    ),
 
-	.cf_a         ( cf_a            ),
-	.cf_cs_n      ( cf_cs_n         ),
-	.cf_rd_n      ( cf_rd_n         ),
-	.cf_wr_n      ( cf_wr_n         ),
-	.cf_reset_n   ( cf_reset_n      ),
-	.cf_dout      ( cf_dout         ),
-	.cf_oe        ( cf_oe           ),
-	.cf_din       ( cf_din          ),
+	.hdd_cmd_req  ( hdd_cmd_req     ),
+	.hdd_dat_req  ( hdd_dat_req     ),
+	.hdd_addr     ( hdd_addr        ),
+	.hdd_data_out ( hdd_data_out    ),
+	.hdd_data_in  ( hdd_data_in     ),
+	.hdd_wr       ( hdd_wr          ),
+	.hdd_status_wr( hdd_status_wr   ),
+	.hdd_data_wr  ( hdd_data_wr     ),
+	.hdd_data_rd  ( hdd_data_rd     ),
 
 	.rtc_a        ( rtc_a           ),
 	.rtc_wr       ( rtc_wr          ),
@@ -1244,7 +1248,7 @@ minimig #(.FLOPPY_EXT(FLOPPY_EXT)) minimig
 	.rtc_rdata    ( rtc_rdata       )
 );
 
-Amber AMBER
+Amber #(.DW(8)) AMBER // karabas: 24-bit colour
 (
 	.clk28m(clk_sys),
 	.lr_filter(video_config[3:2]),	//interpolation filters settings for low resolution
