@@ -1,7 +1,7 @@
 {
     "id": "nanomig_aga",
     "name": "Nanomig AGA",
-    "build": "26120201",
+    "build": "26120202",
     "visible": true,
     "type": "osd",
     "order": 2,
@@ -11,7 +11,7 @@
     "boards": {
         "go": {"link": 2, "build": "26111325", "bitstream": "karabas_go.bin"},
         "mini": {"link": 2, "build": "26111325", "bitstream": "karabas_mini.bin"},
-        "minig": {"link": 2, "build": "26120201", "bitstream": "karabas_minig.bin"}
+        "minig": {"link": 2, "build": "26120202", "bitstream": "karabas_minig.bin"}
     },
     "osd": [
     {"type": "F", "name": "DF0", "slot": 0, "extensions": ".adf", "hotkey": "Menu+F1", "physical": 1, "boards": ["go"]},

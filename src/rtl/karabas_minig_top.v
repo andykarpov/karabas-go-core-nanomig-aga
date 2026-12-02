@@ -383,11 +383,9 @@ wire [7:0] red, green, blue;
 wire [14:0] audio_left, audio_right;
 
 wire [15:0] ram_dout;
-// AGA wide fetch (FMODE 1 / 3): the 3 words after the one in ram_dout. FIT STAND-IN until
-// phase 2 (the SRAM sequencer): a shift of the read words, so that XST keeps the 64-bit
-// bitplane and sprite paths for the fit check; the data are not the right ones yet.
+// AGA wide fetch (FMODE 1 / 3): the 3 words after the one read (A+1, A+2, A+3 in the aligned
+// group of 4, as the sdram burst of MiST), read by the sram sequencer below
 reg  [47:0] chip48 = 48'd0;
-always @(posedge clk_sys) chip48 <= { chip48[31:0], ram_dout };
 wire [23:1] ram_a;
 wire _ram_bhe, _ram_ble, _ram_we, _ram_oe;
 reg  [15:0] ram_din;
@@ -623,6 +621,7 @@ reg [15:0] sram_d = 16'd0;
 reg        sram_drive = 1'b0;
 reg [1:0]  sram_wr_n = 2'b11; // [1] high byte MD[15:8], [0] low byte MD[7:0]
 reg [1:0]  sram_rd_n = 2'b11;
+reg [15:0] w48_1 = 16'd0, w48_2 = 16'd0; // AGA: words A+1, A+2 of a read
 
 // rom loader: one byte per ROMLOAD_WR, at least ~250 ns apart. The ioctl loader (the Kickstart
 // file) uses the same signals with the file offset as the address: it goes to segment 7, and a
@@ -687,11 +686,29 @@ always @(posedge clk_sys) begin
 					sram_drive <= 1'b1;
 					sram_wr_n <= { _ram_bhe, _ram_ble };
 				end
+				else if (sram_rd_n == 2'b00)
+					sram_a[1:0] <= sram_a[1:0] + 2'd1;  // AGA: word A+1
+			end
+			2'd2: begin
+				if (sram_rd_n == 2'b00) begin
+					w48_1 <= MD;
+					sram_a[1:0] <= sram_a[1:0] + 2'd1;  // A+2
+				end
 			end
 			2'd3: begin
 				sram_wr_n <= 2'b11;
+				if (sram_rd_n == 2'b00) begin
+					w48_2 <= MD;
+					sram_a[1:0] <= sram_a[1:0] + 2'd1;  // A+3
+				end
 			end
 		endcase
+		// A+3 is taken at the cyc 0 edge of the next cycle (sram_rd_n is still that of the read;
+		// the new address goes out at the same edge). Denise takes data16 at clk7_en (the cyc 3
+		// edge) and { data16, chip48 } into BPLxDAT at the clk7n_en two clocks later (the cyc 1
+		// edge of the next cycle), so chip48 is set one clock before it and holds for 4 clocks.
+		if (cyc == 2'd0 && sram_rd_n == 2'b00)
+			chip48 <= { w48_1, w48_2, MD };
 	end
 end
 
