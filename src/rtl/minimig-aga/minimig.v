@@ -285,15 +285,17 @@ module minimig #(
 	input	      ide_read,
 	output [15:0] ide_readdata,
 
-	// karabas: the CF card slot (gayle_cf.v)
-	output  [2:0] cf_a,
-	output  [1:0] cf_cs_n,
-	output        cf_rd_n,
-	output        cf_wr_n,
-	output        cf_reset_n,
-	output [15:0] cf_dout,
-	output        cf_oe,
-	input  [15:0] cf_din,
+	// karabas (nanomig-aga): the IDE drives of the MiST scheme: gayle.v / ide.v of MinimigAGA-MiST,
+	// the firmware runs the ATA commands over the mcu link (kg_l2_hdd); was the CF card (gayle_cf.v)
+	output        hdd_cmd_req,
+	output        hdd_dat_req,
+	input   [2:0] hdd_addr,
+	input  [15:0] hdd_data_out,
+	output [15:0] hdd_data_in,
+	input         hdd_wr,
+	input         hdd_status_wr,
+	input         hdd_data_wr,
+	input         hdd_data_rd,
 
 	// karabas: the MSM6242B clock at $DC0000 (A500 / A501), its time registers in the mcu
 	output  [3:0] rtc_a,         // register 0-15: $DC0003 + 4n
@@ -692,7 +694,7 @@ minimig_m68k_bridge CPU1
 	.dbr(dbr),
 	.dbs(dbs),
 	.xbs(xbs),
-	.nrdy(gayle_nrdy), // karabas: gayle_cf holds reads and writes of the cf card (gayle.v: & rd_cyc)
+	.nrdy(gayle_nrdy), // karabas: as MinimigAGA-MiST (NanoMig had gayle_nrdy & rd_cyc)
 	.bls(bls),
 	.memory_config(memory_config[3:0]),
 	._as(_cpu_as),
@@ -848,35 +850,42 @@ gary GARY1
 	.bootrom(1'b0)
 );
 
-// karabas: the IDE drive is the CF card of the board, not the emulated drives of gayle.v
-gayle_cf GAYLE1
+// karabas (nanomig-aga): gayle.v of MinimigAGA-MiST-TC64 (9e8e308), as there: the task file and the
+// sector fifo here, the ATA commands in the firmware (hdd_*); ide_config[0] Gayle on, [1] the master,
+// [2] the slave of the primary channel; no secondary channel
+wire hd_fwr, hd_frd;
+gayle GAYLE1
 (
 	.clk(clk),
+	.clk7_en(clk7_en),
 	.reset(reset),
-	.addr(cpu_address_out),
+	.address_in(cpu_address_out),
 	.data_in(cpu_data_out),
 	.data_out(gayle_data_out),
 	.rd(cpu_rd),
-	.wr(cpu_hwr),
+	.hwr(cpu_hwr),
+	.lwr(cpu_lwr),
 	.sel_ide(sel_ide),
 	.sel_gayle(sel_gayle),
 	.irq(gayle_irq),
 	.nrdy(gayle_nrdy),
-	.longword(1'b0),
-	.cyc(as_cyc),
-	.rd_cyc(rd_cyc),
+	.hdd0_ena({2{ide_config[0]}} & ide_config[2:1]),
+	.hdd1_ena(2'b00),
 
-	.cf_a(cf_a),
-	.cf_cs_n(cf_cs_n),
-	.cf_rd_n(cf_rd_n),
-	.cf_wr_n(cf_wr_n),
-	.cf_reset_n(cf_reset_n),
-	.cf_dout(cf_dout),
-	.cf_oe(cf_oe),
-	.cf_din(cf_din),
-
-	.led(hdd_led)
+	.hdd_cmd_req(hdd_cmd_req),
+	.hdd_dat_req(hdd_dat_req),
+	.hdd_data_in(hdd_data_in),
+	.hdd_addr(hdd_addr),
+	.hdd_data_out(hdd_data_out),
+	.hdd_wr(hdd_wr),
+	.hdd_status_wr(hdd_status_wr),
+	.hdd_data_wr(hdd_data_wr),
+	.hdd_data_rd(hdd_data_rd),
+	.hd_fwr(hd_fwr),
+	.hd_frd(hd_frd),
+	.hdd_step()
 );
+assign hdd_led = hd_fwr | hd_frd;
 assign ide_req = 6'd0;
 assign ide_readdata = 16'd0;
    

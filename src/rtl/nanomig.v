@@ -62,15 +62,17 @@ module nanomig #(
    output	 uart_tx,
    input	 uart_rx,
 		 
-   // karabas: the CF card slot of the board (IDE drive of gayle_cf.v)
-   output [2:0]	 cf_a,
-   output [1:0]	 cf_cs_n,
-   output	 cf_rd_n,
-   output	 cf_wr_n,
-   output	 cf_reset_n,
-   output [15:0] cf_dout,
-   output	 cf_oe,
-   input [15:0]	 cf_din,
+   // karabas (nanomig-aga): the IDE drives of the MiST scheme (gayle.v / ide.v of minimig.v), to the
+   // HDD target of the mcu link (was the CF card slot)
+   output	 hdd_cmd_req,
+   output	 hdd_dat_req,
+   input [2:0]	 hdd_addr,
+   input [15:0]	 hdd_data_out,
+   output [15:0] hdd_data_in,
+   input	 hdd_wr,
+   input	 hdd_status_wr,
+   input	 hdd_data_wr,
+   input	 hdd_data_rd,
 
    // karabas: the MSM6242B clock registers (minimig.v), in the mcu
    output [3:0]	 rtc_a,
@@ -1230,14 +1232,15 @@ minimig #(.FLOPPY_EXT(FLOPPY_EXT)) minimig
 	.ide_read     ( ide_read        ),
 	.ide_readdata ( ide_readdata    ),
 
-	.cf_a         ( cf_a            ),
-	.cf_cs_n      ( cf_cs_n         ),
-	.cf_rd_n      ( cf_rd_n         ),
-	.cf_wr_n      ( cf_wr_n         ),
-	.cf_reset_n   ( cf_reset_n      ),
-	.cf_dout      ( cf_dout         ),
-	.cf_oe        ( cf_oe           ),
-	.cf_din       ( cf_din          ),
+	.hdd_cmd_req  ( hdd_cmd_req     ),
+	.hdd_dat_req  ( hdd_dat_req     ),
+	.hdd_addr     ( hdd_addr        ),
+	.hdd_data_out ( hdd_data_out    ),
+	.hdd_data_in  ( hdd_data_in     ),
+	.hdd_wr       ( hdd_wr          ),
+	.hdd_status_wr( hdd_status_wr   ),
+	.hdd_data_wr  ( hdd_data_wr     ),
+	.hdd_data_rd  ( hdd_data_rd     ),
 
 	.rtc_a        ( rtc_a           ),
 	.rtc_wr       ( rtc_wr          ),
