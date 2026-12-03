@@ -227,4 +227,7 @@ TIMESPEC "TS_CLK_MCU" = PERIOD "clk_mcu" 30 MHz;
 
 # TG68K: the cpu clock enable is active at most every second clock (cpu_wrapper.v)
 INST "nanomig/cpu_wrapper/cpu_inst_p/*" TNM = "TG_CPU";
+# nanomig-aga: XST names some TG68K elements by the flattened path (the microcode ROM in block ram
+# that absorbs micro_state, updated under clkena_lw: cpu_inst_p_Mram__n5614)
+INST "nanomig/cpu_wrapper/cpu_inst_p_*" TNM = "TG_CPU";
 TIMESPEC "TS_CPU_MC" = FROM "TG_CPU" TO "TG_CPU" 70 ns;
