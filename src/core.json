@@ -11,14 +11,10 @@
     "boards": {
         "go": {"link": 2, "build": "26120301", "bitstream": "karabas_go.bin"},
         "mini": {"link": 2, "build": "26120301", "bitstream": "karabas_mini.bin"},
-        "minig": {"link": 2, "build": "26120203", "bitstream": "karabas_minig.bin"}
+        "minig": {"link": 2, "build": "26120302", "bitstream": "karabas_minig.bin"}
     },
     "osd": [
-    {"type": "F", "name": "DF0", "slot": 0, "extensions": ".adf", "hotkey": "Menu+F1"},
-    {"type": "F", "name": "DF1", "slot": 1, "extensions": ".adf", "hotkey": "Menu+F2"},
-    {"type": "F", "name": "DF2", "slot": 2, "extensions": ".adf", "hotkey": "Menu+F3", "page": 1},
-    {"type": "F", "name": "DF3", "slot": 3, "extensions": ".adf", "hotkey": "Menu+F4", "page": 1},
-    {"type": "F", "name": "HDF0", "slot": 4, "extensions": ".hdf", "hotkey": "Menu+F5", "page": 1},
+    {"type": "F", "name": "HDF0", "slot": 4, "extensions": ".hdf", "hotkey": "Menu+F5"},
     {"type": "FL", "name": "Kickstart", "slot": 7, "extensions": ".rom", "dir": "/amiga", "filename": "kick1200.rom", "autoload": 1, "page": 2},
     {"type": "S", "name": "Chipset", "options": ["OCS-A500", "OCS-A1000", "ECS", "AGA"], "default": 3, "page": 2},
     {"type": "S", "name": "Chip RAM", "options": ["512K", "1M", "1.5M", "2M"], "default": 3, "page": 2},
@@ -27,7 +23,6 @@
     {"type": "S", "name": "Video", "options": ["PAL", "NTSC"], "default": 0, "page": 2},
     {"type": "T", "name": "Reset", "hotkey": "Ctrl+Alt+Del", "page": 2},
     {"type": "-"},
-    {"type": "M", "name": "Drives", "open": 1},
     {"type": "M", "name": "System", "open": 2}
     ]
 }

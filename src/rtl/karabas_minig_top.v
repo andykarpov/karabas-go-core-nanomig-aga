@@ -226,15 +226,15 @@ wire mcu_int;
 assign MCU_IO[1] = mcu_int;
 assign MCU_IO[0] = 1'bz;
 assign MCU_IO[5:2] = 4'bzzzz;
-// the switches: the index of an item in "osd" of core.json (the DF items of Mini G 0-3): 4 HDF0 (F),
-// 5 Kickstart (FL), 6 Chipset, 7 Chip RAM, 8 Slow RAM, 9 Fast RAM, 10 Video, 11 Reset (nanomig-aga:
-// no HDD0 and HDF1 items); defaults Chipset AGA, Chip RAM 2M, Slow RAM none
+// the switches: the index of an item in "osd" of core.json: 0 HDF0 (F), 1 Kickstart (FL), 2 Chipset,
+// 3 Chip RAM, 4 Slow RAM, 5 Fast RAM, 6 Video, 7 Reset (nanomig-aga: no HDD0 and HDF1 items, no
+// floppies DF0-DF3); defaults Chipset AGA, Chip RAM 2M, Slow RAM none
 kg_mcu2 #(
-	.SW_N(12),
-	.SW_INIT({ 32'd0, 8'd3, 8'd3, 48'd0 }),
+	.SW_N(8),
+	.SW_INIT({ 32'd0, 8'd3, 8'd3, 16'd0 }),
 	.CS_FILTER(3),
 	.ENABLE_OSD(1),
-	.ENABLE_IMG(1),      // DF0-DF3 (slots 0-3)
+	.ENABLE_IMG(0),      // nanomig-aga: no floppies (no room next to the 68020 bitfield unit)
 	.ENABLE_HDD(1),      // the IDE drives (HDF0 slot 4): target 09, the firmware runs the ATA commands
 	.IMG_OUT_LATENCY(3),
 	.ENABLE_RTC(1),      // rtc_mode 3: the MSM6242B of minimig
@@ -306,12 +306,12 @@ always @(posedge clk_sys) if (ms_wr) ms_upd <= ~ms_upd;
 
 //---------- Soft switches (the SW registers of kg_mcu2) ------------
 
-wire [1:0] sw_chipset = sw[6*8 +: 2];   // 0 = OCS-A500, 1 = OCS-A1000, 2 = ECS, 3 = AGA
-wire [1:0] sw_chipmem = sw[7*8 +: 2];   // 0 = 512K, 1 = 1M, 2 = 1.5M, 3 = 2M
-wire [1:0] sw_slowmem = sw[8*8 +: 2];   // 0 = none, 1 = 512K, 2 = 1M, 3 = 1.5M
-wire [1:0] sw_fastmem = sw[9*8 +: 2];   // Zorro II fast RAM (sdram): 0 = none, 1 = 2M, 2 = 4M, 3 = 8M
-wire       sw_ntsc = sw[10*8];
-wire       sw_reset = sw[11*8];  // nanomig-aga: no HDD0 / HDF1 items, the indices after them moved down
+wire [1:0] sw_chipset = sw[2*8 +: 2];   // 0 = OCS-A500, 1 = OCS-A1000, 2 = ECS, 3 = AGA
+wire [1:0] sw_chipmem = sw[3*8 +: 2];   // 0 = 512K, 1 = 1M, 2 = 1.5M, 3 = 2M
+wire [1:0] sw_slowmem = sw[4*8 +: 2];   // 0 = none, 1 = 512K, 2 = 1M, 3 = 1.5M
+wire [1:0] sw_fastmem = sw[5*8 +: 2];   // Zorro II fast RAM (sdram): 0 = none, 1 = 2M, 2 = 4M, 3 = 8M
+wire       sw_ntsc = sw[6*8];
+wire       sw_reset = sw[7*8];  // nanomig-aga: no HDD0 / HDF1 / DF0-DF3 items, the indices moved down
 
 //---------- Keyboard and mouse ------------
 
@@ -373,9 +373,6 @@ wire cpu_reset = |reset_cnt;
 
 //---------- NanoMig ------------
 
-wire [7:0] fdc_rd, fdc_wr;     // nanomig: the floppies, sdc index 0-3
-wire [31:0] fdc_sector;
-wire [7:0] fdc_out_data;
 wire fastram_sel, fastram_lds, fastram_uds, fastram_wr, fastram_ready;
 wire [23:1] fastram_addr;
 wire [15:0] fastram_dout, fastram_din;
@@ -397,31 +394,17 @@ reg  [15:0] ram_din;
 wire [5:0] chipset_config = { 1'b0, sw_chipset == 2'd3, sw_chipset == 2'd2, sw_chipset == 2'd1, sw_ntsc, 1'b0 };
 wire [7:0] memory_config = { 4'b0000, sw_slowmem, sw_chipmem };
 wire [2:0] fastram_config = { 1'b0, sw_fastmem };
-wire [3:0] floppy_config = { drives, 2'b00 }; // drives - 1, no write protect, no turbo
+wire [3:0] floppy_config = 4'b0000; // DF0 only (an empty drive in paula.v), no write protect, no turbo
 wire [3:0] video_config = 4'b0000; // Amber filters off, scanlines not built
 // Gayle on with the master of the primary channel (HDF0): the firmware answers its commands, with
 // an error while it has no image (as MiST)
 wire [5:0] ide_config = 6'b000_011;
 
-// the floppy drives the Amiga finds: DF0 up to the highest DF with an image, taken while the Amiga
-// is in reset (it looks for the drives once, at its start)
-reg [3:1] df_img = 3'b000;
-reg [1:0] drives = 2'd0;       // drives - 1
-always @(posedge clk_sys) begin : drives_blk
-	integer n;
-	for (n = 1; n < 4; n = n + 1)
-		if (sdc_img_mounted[n])
-			df_img[n] <= (sdc_img_size != 64'd0);
-	if (cpu_reset)
-		drives <= df_img[3] ? 2'd3 : df_img[2] ? 2'd2 : df_img[1] ? 2'd1 : 2'd0;
-end
-
-// img_sdc serves the floppies only (sdc index 0-3): the HDF images go through the HDD target
-wire fdc_own = (sdc_slot[2] == 1'b0);
-assign sdc_rd = { 4'b0000, fdc_rd[3:0] };
-assign sdc_wr = { 4'b0000, fdc_wr[3:0] };
-assign sdc_sector = fdc_sector;
-assign sdc_byte_out_data = fdc_out_data;
+// nanomig-aga: no floppies, the image mounter of kg_mcu2 is off
+assign sdc_rd = 8'd0;
+assign sdc_wr = 8'd0;
+assign sdc_sector = 32'd0;
+assign sdc_byte_out_data = 8'd0;
 
 nanomig nanomig(
 	.clk_sys(clk_sys),
@@ -469,18 +452,18 @@ nanomig nanomig(
 	.uart_tx(UART_TX),
 	.uart_rx(UART_RX),
 
-	// the floppies only: the IDE drives of nanomig.v (sdc index 4-5) are not used, the HDD target is
-	.sdc_img_mounted({ 4'b0000, sdc_img_mounted[3:0] }),
-	.sdc_img_size(sdc_img_size),
-	.sdc_rd(fdc_rd),
-	.sdc_wr(fdc_wr),
-	.sdc_sector(fdc_sector),
-	.sdc_busy(sdc_busy & fdc_own),
-	.sdc_done(sdc_done & fdc_own),
-	.sdc_byte_in_strobe(sdc_byte_in_strobe & fdc_own),
-	.sdc_byte_addr(sdc_byte_addr),
-	.sdc_byte_in_data(sdc_byte_in_data),
-	.sdc_byte_out_data(fdc_out_data),
+	// nanomig-aga: no floppies (paula.v has an empty DF0), the IDE drives of nanomig.v are not used
+	.sdc_img_mounted(8'd0),
+	.sdc_img_size(64'd0),
+	.sdc_rd(),
+	.sdc_wr(),
+	.sdc_sector(),
+	.sdc_busy(1'b0),
+	.sdc_done(1'b0),
+	.sdc_byte_in_strobe(1'b0),
+	.sdc_byte_addr(9'd0),
+	.sdc_byte_in_data(8'd0),
+	.sdc_byte_out_data(),
 
 	.ram_data(ram_dout),
 	.ramdata_in(ram_din),
