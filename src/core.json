@@ -11,7 +11,7 @@
     "boards": {
         "go": {"link": 2, "build": "26120301", "bitstream": "karabas_go.bin"},
         "mini": {"link": 2, "build": "26120301", "bitstream": "karabas_mini.bin"},
-        "minig": {"link": 2, "build": "26120302", "bitstream": "karabas_minig.bin"}
+        "minig": {"link": 2, "build": "26120303", "bitstream": "karabas_minig.bin"}
     },
     "osd": [
     {"type": "F", "name": "HDF0", "slot": 4, "extensions": ".hdf", "hotkey": "Menu+F5"},
