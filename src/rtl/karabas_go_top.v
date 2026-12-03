@@ -16,8 +16,8 @@
 --   MCU link: MCU_IO is 4 bits and the burst lines are swapped against the Mini boards:
 --     [0] burst ready (N9), [1] burst cs_n (M11). MCU_SCK is not on a global clock pin, so the
 --     bursts run at the normal link clock (BURST_MAX_MHZ = 0).
---   Floppy connector: physical drives DS0 / DS1 (minimig-aga/paula_floppy_ext.v), FPGA pins high =
---     active (74LVC06 / 74LVC14 inverters to the connector). Beeper, midi, esp: not used.
+--   Floppy connector: not used (nanomig-aga: no room for the physical drives next to AGA), its
+--     outputs low (FPGA pins high = active, inverters to the connector). Beeper, midi, esp: not used.
 --
 -- Memory: the two 2Mx8 SRAM chips are used as one 2Mx16 SRAM (4 MB), like the async SRAM
 -- of the original Minimig board:
@@ -135,15 +135,14 @@ assign UART_CTS = 1'b0;
 assign ESP_RESET_N = 1'bz;
 assign ESP_BOOT_N = 1'bz;
 
-// the floppy connector (paula_floppy_ext of nanomig)
-wire [7:0] fdd_out;            // { wdata, wgate, side1, step, dir, motor, ds1, ds0 }
-assign FDC_DRIVE = fdd_out[1:0];
-assign FDC_MOTOR = fdd_out[2];
-assign FDC_DIR = fdd_out[3];
-assign FDC_STEP = fdd_out[4];
-assign FDC_SIDE_N = fdd_out[5];
-assign FDC_WGATE = fdd_out[6];
-assign FDC_WDATA = fdd_out[7];
+// the floppy connector is not used: its outputs (high = active, inverting drivers) all low
+assign FDC_DRIVE = 2'b00;
+assign FDC_MOTOR = 1'b0;
+assign FDC_DIR = 1'b0;
+assign FDC_STEP = 1'b0;
+assign FDC_SIDE_N = 1'b0;
+assign FDC_WGATE = 1'b0;
+assign FDC_WDATA = 1'b0;
 assign SD_CS_N = 1'b1;
 assign SD_DI = 1'b1;
 assign SD_CLK = 1'b0;
@@ -228,7 +227,12 @@ wire [1:0] l2_ld_kind;
 wire [7:0] l2_ld_data;
 wire [31:0] l2_ld_addr;
 wire l2_ld_active, l2_ld_wr;
-wire [14*8-1:0] sw;
+wire [12*8-1:0] sw;
+// the IDE drives of the MiST scheme: gayle / ide.v of minimig <-> the HDD target of kg_mcu2
+wire hdd_cmd_req, hdd_dat_req;
+wire [2:0] hdd_addr;
+wire [15:0] hdd_data_out, hdd_data_in;
+wire hdd_wr, hdd_status_wr, hdd_data_wr, hdd_data_rd;
 wire osd_wr, osd_en, osd_zoom;
 wire [11:0] osd_waddr;
 wire [7:0] osd_wdata;
@@ -253,23 +257,16 @@ wire mcu_int;
 assign MCU_IO[0] = mcu_int;
 assign MCU_IO[1] = 1'bz;
 assign MCU_IO[3:2] = 2'bzz;
-
-wire img_phys_wr;
-wire [2:0] fdd_chng_req;       // { one clock, drive 1 DS0 / 2 DS1 }
-wire fdd_chng_wr;
-wire [15:0] fdd_chng;          // { drive, value }
-wire [31:0] fdd_dbg;           // paula_floppy_ext state (DEBUG_ADDR / DEBUG_DATA)
-wire [15:0] img_phys;
-
-// the switches: the index of an item in "osd" of core.json (the DF items of Mini G 0-3): 4 HDD0,
-// 8 Chipset, 9 Chip RAM, 10 Slow RAM, 11 Fast RAM, 12 Video, 13 Reset; defaults HDD0 CF card, Slow
-// RAM 512K
+// the switches: the index of an item in "osd" of core.json (the DF items of Mini G 0-3): 4 HDF0 (F),
+// 5 Kickstart (FL), 6 Chipset, 7 Chip RAM, 8 Slow RAM, 9 Fast RAM, 10 Video, 11 Reset (nanomig-aga:
+// no HDD0 and HDF1 items); defaults Chipset AGA, Chip RAM 2M, Slow RAM none
 kg_mcu2 #(
-	.SW_N(14),
-	.SW_INIT({ 24'd0, 8'd1, 24'd0, 8'd1, 32'd0 }),
+	.SW_N(12),
+	.SW_INIT({ 32'd0, 8'd3, 8'd3, 48'd0 }),
 	.CS_FILTER(3),
 	.ENABLE_OSD(1),
-	.ENABLE_IMG(1),      // DF0-DF3 (slots 0-3), HDF0 / HDF1 (4, 5)
+	.ENABLE_IMG(1),      // DF0-DF3 (slots 0-3)
+	.ENABLE_HDD(1),      // the IDE drives (HDF0 slot 4): target 09, the firmware runs the ATA commands
 	.IMG_OUT_LATENCY(3),
 	.ENABLE_RTC(1),      // rtc_mode 3: the MSM6242B of minimig
 	.ENABLE_AUX(1),      // the level meters of the dot matrix
@@ -307,16 +304,20 @@ kg_mcu2 #(
 	.SDC_BUSY(sdc_busy), .SDC_DONE(sdc_done), .SDC_ERROR(sdc_error), .SDC_SLOT(sdc_slot),
 	.SDC_BYTE_IN_STROBE(sdc_byte_in_strobe), .SDC_BYTE_ADDR(sdc_byte_addr),
 	.SDC_BYTE_IN_DATA(sdc_byte_in_data), .SDC_BYTE_OUT_DATA(sdc_byte_out_data),
-	.IMG_WP(), .IMG_PHYS_WR(img_phys_wr), .IMG_PHYS(img_phys), .IMG_FLUSH(),
-	.FDD_CHNG_WR(fdd_chng_wr), .FDD_CHNG(fdd_chng),
-	.FDD_CHNG_REQ(fdd_chng_req[2]), .FDD_CHNG_DS(fdd_chng_req[1:0]),
+	.IMG_WP(), .IMG_PHYS_WR(), .IMG_PHYS(), .IMG_FLUSH(), .FDD_CHNG_WR(), .FDD_CHNG(),
+	.FDD_CHNG_REQ(1'b0), .FDD_CHNG_DS(2'd0),
 	.BK_MOUNT(1'b0), .BK_FLUSHED(1'b0), .BK_SLOT(3'd0), .BK_SIZE(32'd0), .BK_KIND(8'd0), .BK_RESULT(8'd0),
 	.IMG_ACTIVE(img_active),
 
 	.PORT_OUT_DATA(), .PORT_OUT_WR(), .PORT_OUT_READY(4'b1111), .PORT_IN_DATA(32'd0), .PORT_IN_WR(4'd0),
 	.PORT_CFG(128'd0), .PORT_IN_FULL(), .PORT_STAT(), .PORT_STAT_WR(),
 	.RTC_A({ 4'h0, rtc_a }), .RTC_DI({ 4'h0, rtc_wdata }), .RTC_CS(rtc_wr), .RTC_WR_N(~rtc_wr), .RTC_DO(rtc_rdata8),
-	.MATRIX_CMD(matrix_cmd), .MATRIX_CMD_WR(matrix_cmd_wr), .DEBUG_ADDR(fdd_dbg[31:16]), .DEBUG_DATA(fdd_dbg[15:0]),
+	.MATRIX_CMD(matrix_cmd), .MATRIX_CMD_WR(matrix_cmd_wr), .DEBUG_ADDR(16'd0), .DEBUG_DATA(16'd0),
+	.RPC_A(11'd0), .RPC_WE(1'b0), .RPC_WD(8'd0), .RPC_RD(),
+	.HDD_CE(1'b1), .HDD_CMD_REQ(hdd_cmd_req), .HDD_DAT_REQ(hdd_dat_req), .HDD_CDDA_REQ(1'b0),
+	.HDD_DATA_IN(hdd_data_in), .HDD_ADDR(hdd_addr), .HDD_DATA_OUT(hdd_data_out), .HDD_WR(hdd_wr),
+	.HDD_STATUS_WR(hdd_status_wr), .HDD_DATA_WR(hdd_data_wr), .HDD_DATA_RD(hdd_data_rd),
+	.HDD_CDDA_WR(),
 
 	.FT_SPI_ON(), .FT_VGA_ON(), .FT_RESET(), .FT_SCK(), .FT_MOSI(), .FT_MISO(1'b1), .FT_CS_N(),
 	.SD2_SCK(), .SD2_MOSI(), .SD2_MISO(1'b1), .SD2_CS_N()
@@ -336,13 +337,12 @@ always @(posedge clk_sys) if (ms_wr) ms_upd <= ~ms_upd;
 
 //---------- Soft switches (the SW registers of kg_mcu2) ------------
 
-wire [1:0] sw_hdd = sw[4*8 +: 2];       // IDE device 0 (Gayle): 0 = off, 1 = the CF card, 2 = the HDF0 image
-wire [1:0] sw_chipset = sw[8*8 +: 2];   // 0 = OCS-A500, 1 = OCS-A1000, 2 = ECS
-wire [1:0] sw_chipmem = sw[9*8 +: 2];   // 0 = 512K, 1 = 1M, 2 = 1.5M, 3 = 2M
-wire [1:0] sw_slowmem = sw[10*8 +: 2];  // 0 = none, 1 = 512K, 2 = 1M, 3 = 1.5M
-wire [1:0] sw_fastmem = sw[11*8 +: 2];  // Zorro II fast RAM (sdram): 0 = none, 1 = 2M, 2 = 4M, 3 = 8M
-wire       sw_ntsc = sw[12*8];
-wire       sw_reset = sw[13*8];
+wire [1:0] sw_chipset = sw[6*8 +: 2];   // 0 = OCS-A500, 1 = OCS-A1000, 2 = ECS, 3 = AGA
+wire [1:0] sw_chipmem = sw[7*8 +: 2];   // 0 = 512K, 1 = 1M, 2 = 1.5M, 3 = 2M
+wire [1:0] sw_slowmem = sw[8*8 +: 2];   // 0 = none, 1 = 512K, 2 = 1M, 3 = 1.5M
+wire [1:0] sw_fastmem = sw[9*8 +: 2];   // Zorro II fast RAM (sdram): 0 = none, 1 = 2M, 2 = 4M, 3 = 8M
+wire       sw_ntsc = sw[10*8];
+wire       sw_reset = sw[11*8];  // nanomig-aga: no HDD0 / HDF1 items, the indices after them moved down
 
 //---------- Keyboard and mouse ------------
 
@@ -407,81 +407,54 @@ wire cpu_reset = |reset_cnt;
 wire [7:0] fdc_rd, fdc_wr;     // nanomig: the floppies, sdc index 0-3
 wire [31:0] fdc_sector;
 wire [7:0] fdc_out_data;
-wire [1:0] hdf_rd, hdf_wr;     // hdf_ata: sdc index 4 (HDF0, IDE device 0), 5 (HDF1, device 1)
-wire [31:0] hdf_sector;
-wire [7:0] hdf_out_data;
-wire [15:0] hdf_dout;
-wire hdf_dev;                  // the IDE device the host talks to (DEV)
-wire hdf_dev1_here;            // HDF1 has an image
-wire [1:0] cf_cs_n;
 wire fastram_sel, fastram_lds, fastram_uds, fastram_wr, fastram_ready;
 wire [23:1] fastram_addr;
 wire [15:0] fastram_dout, fastram_din;
 
 wire clk7_en, clk7n_en;
 wire hs, vs;
-wire [3:0] red, green, blue;
+wire [7:0] red, green, blue;
 wire [14:0] audio_left, audio_right;
 
 wire [15:0] ram_dout;
+// AGA wide fetch (FMODE 1 / 3): the 3 words after the one read (A+1, A+2, A+3 in the aligned
+// group of 4, as the sdram burst of MiST), read by the sram sequencer below
+reg  [47:0] chip48 = 48'd0;
 wire [23:1] ram_a;
 wire _ram_bhe, _ram_ble, _ram_we, _ram_oe;
 reg  [15:0] ram_din;
 
-wire [5:0] chipset_config = { 1'b0, sw_chipset, sw_ntsc, 1'b0 };
+// { -, aga, ecs, a1k, ntsc, - } (minimig.v: ecs = |[4:3], aga = [4]); master had sw_chipset in [3:2]
+wire [5:0] chipset_config = { 1'b0, sw_chipset == 2'd3, sw_chipset == 2'd2, sw_chipset == 2'd1, sw_ntsc, 1'b0 };
 wire [7:0] memory_config = { 4'b0000, sw_slowmem, sw_chipmem };
 wire [2:0] fastram_config = { 1'b0, sw_fastmem };
 wire [3:0] floppy_config = { drives, 2'b00 }; // drives - 1, no write protect, no turbo
 wire [3:0] video_config = 4'b0000; // Amber filters off, scanlines not built
-wire [15:0] cf_dout;
-wire cf_oe;
-// Gayle on: device 0 is the CF card or HDF0, or HDF1 has an image. hdf_ata serves both devices on
-// the IDE bus of gayle_cf (device 0 only when it is HDF0); the CF card gets the cycles when it is
-// device 0, and its data are taken while device 0 is selected
-wire [5:0] ide_config = { 5'b00000, sw_hdd != 2'd0 || hdf_dev1_here };
-wire cf_sel = (sw_hdd == 2'd1);
-wire cf_data = cf_sel && !hdf_dev;
+// Gayle on with the master of the primary channel (HDF0): the firmware answers its commands, with
+// an error while it has no image (as MiST)
+wire [5:0] ide_config = 6'b000_011;
 
 // the floppy drives the Amiga finds: DF0 up to the highest DF with an image, taken while the Amiga
 // is in reset (it looks for the drives once, at its start)
-reg [7:0] floppy_ext = 8'd0;   // DFn: [2n+1:2n] = 0 image, 1 DS0, 2 DS1
-reg [3:0] floppy_ext_chg = 4'd0;
-always @(posedge clk_sys) begin : floppy_ext_blk
-	integer n;
-	floppy_ext_chg <= 4'd0;
-	for (n = 0; n < 4; n = n + 1) begin
-		if (sdc_img_mounted[n])
-			floppy_ext[2*n +: 2] <= 2'd0;
-		if (img_phys_wr && img_phys[15:8] == n) begin
-			floppy_ext[2*n +: 2] <= (img_phys[1:0] == 2'd3) ? 2'd0 : img_phys[1:0];
-			floppy_ext_chg[n] <= 1'b1;
-		end
-	end
-end
-wire [3:0] df_ext = { floppy_ext[7:6] != 2'd0, floppy_ext[5:4] != 2'd0, floppy_ext[3:2] != 2'd0, floppy_ext[1:0] != 2'd0 };
-
 reg [3:1] df_img = 3'b000;
 reg [1:0] drives = 2'd0;       // drives - 1
-wire [3:1] df_on = df_img | df_ext[3:1];
 always @(posedge clk_sys) begin : drives_blk
 	integer n;
 	for (n = 1; n < 4; n = n + 1)
 		if (sdc_img_mounted[n])
 			df_img[n] <= (sdc_img_size != 64'd0);
 	if (cpu_reset)
-		drives <= df_on[3] ? 2'd3 : df_on[2] ? 2'd2 : df_on[1] ? 2'd1 : 2'd0;
+		drives <= df_img[3] ? 2'd3 : df_img[2] ? 2'd2 : df_img[1] ? 2'd1 : 2'd0;
 end
 
-// img_sdc serves one sdc index at a time; each requester takes busy, done and the bytes of its own
-// index only (paula_floppy would take the ack of the HDF request as its own)
+// img_sdc serves the floppies only (sdc index 0-3): the HDF images go through the HDD target
 wire fdc_own = (sdc_slot[2] == 1'b0);
-wire hdf_own = (sdc_slot[2:1] == 2'b10);
-assign sdc_rd = { 2'b00, hdf_rd, fdc_rd[3:0] };
-assign sdc_wr = { 2'b00, hdf_wr, fdc_wr[3:0] };
-assign sdc_sector = (fdc_rd[3:0] != 4'd0 || fdc_wr[3:0] != 4'd0) ? fdc_sector : hdf_sector; // the lowest index first, as img_sdc
-assign sdc_byte_out_data = hdf_own ? hdf_out_data : fdc_out_data;
+assign sdc_rd = { 4'b0000, fdc_rd[3:0] };
+assign sdc_wr = { 4'b0000, fdc_wr[3:0] };
+assign sdc_sector = fdc_sector;
+assign sdc_byte_out_data = fdc_out_data;
 
-nanomig #(.FLOPPY_EXT(1)) nanomig(
+nanomig nanomig(
 	.clk_sys(clk_sys),
 	.reset(cpu_reset),
 	.por(areset),
@@ -504,13 +477,13 @@ nanomig #(.FLOPPY_EXT(1)) nanomig(
 	.fastram_config(fastram_config),
 	.chipset_config(chipset_config),
 	.floppy_config(floppy_config),
-	.floppy_ext(floppy_ext),
-	.floppy_ext_chg(floppy_ext_chg),
-	.fdd_in({ FDC_RDATA, FDC_WPRT, FDC_TR00, FDC_INDEX }),
-	.fdd_out(fdd_out),
-	.fdd_chng_req(fdd_chng_req),
-	.fdd_chng_in({ fdd_chng_wr, fdd_chng[9:8], fdd_chng[1:0] }),
-	.fdd_dbg(fdd_dbg),
+	.floppy_ext(8'd0),             // no floppy connector
+	.floppy_ext_chg(4'd0),
+	.fdd_in(4'd0),
+	.fdd_out(),
+	.fdd_chng_req(),
+	.fdd_chng_in(5'd0),
+	.fdd_dbg(),
 	.video_config(video_config),
 	.ide_config(ide_config),
 
@@ -527,7 +500,7 @@ nanomig #(.FLOPPY_EXT(1)) nanomig(
 	.uart_tx(UART_TX),
 	.uart_rx(UART_RX),
 
-	// the floppies only: the IDE drives of nanomig.v (sdc index 4-5) are not used, hdf_ata is
+	// the floppies only: the IDE drives of nanomig.v (sdc index 4-5) are not used, the HDD target is
 	.sdc_img_mounted({ 4'b0000, sdc_img_mounted[3:0] }),
 	.sdc_img_size(sdc_img_size),
 	.sdc_rd(fdc_rd),
@@ -542,7 +515,7 @@ nanomig #(.FLOPPY_EXT(1)) nanomig(
 
 	.ram_data(ram_dout),
 	.ramdata_in(ram_din),
-	.chip48(48'd0),
+	.chip48(chip48),
 	.refresh(),
 	.ram_address(ram_a),
 	._ram_bhe(_ram_bhe),
@@ -560,15 +533,16 @@ nanomig #(.FLOPPY_EXT(1)) nanomig(
 	.fastram_wr(fastram_wr),
 	.fastram_ready(fastram_ready),
 
-	// the CF card slot: the IDE drive of Gayle (minimig-aga/gayle_cf.v)
-	.cf_a(WA),
-	.cf_cs_n(cf_cs_n),
-	.cf_rd_n(WRD_N),
-	.cf_wr_n(WWR_N),
-	.cf_reset_n(WRESET_N),
-	.cf_dout(cf_dout),
-	.cf_oe(cf_oe),
-	.cf_din(cf_data ? WD : hdf_dout),
+	// the IDE drives of Gayle (gayle.v / ide.v): the HDD target of kg_mcu2
+	.hdd_cmd_req(hdd_cmd_req),
+	.hdd_dat_req(hdd_dat_req),
+	.hdd_addr(hdd_addr),
+	.hdd_data_out(hdd_data_out),
+	.hdd_data_in(hdd_data_in),
+	.hdd_wr(hdd_wr),
+	.hdd_status_wr(hdd_status_wr),
+	.hdd_data_wr(hdd_data_wr),
+	.hdd_data_rd(hdd_data_rd),
 
 	.rtc_a(rtc_a),
 	.rtc_wr(rtc_wr),
@@ -576,41 +550,14 @@ nanomig #(.FLOPPY_EXT(1)) nanomig(
 	.rtc_rdata(rtc_rdata8[3:0])
 );
 
-assign WCS_N = cf_sel ? cf_cs_n : 2'b11;
-assign WD = (cf_oe && cf_sel) ? cf_dout : 16'bzzzzzzzzzzzzzzzz;
-
-//---------- HDF images: ATA devices 0 and 1 on the IDE bus of gayle_cf (sdc index 4, 5) ------------
-
-hdf_ata hdf_ata(
-	.clk(clk_sys),
-	.reset(areset),
-	.ata_reset(~WRESET_N),
-	.dev0_en(sw_hdd == 2'd2),
-	.dev(hdf_dev),
-	.dev1_here(hdf_dev1_here),
-
-	.a(WA),
-	.cs_n(cf_cs_n),
-	.rd_n(WRD_N),
-	.wr_n(WWR_N),
-	.din(cf_dout),
-	.dout(hdf_dout),
-
-	.img_mounted(sdc_img_mounted[5:4]),
-	.img_size(sdc_img_size),
-	.sdc_rd(hdf_rd),
-	.sdc_wr(hdf_wr),
-	.sdc_sector(hdf_sector),
-	.sdc_busy(sdc_busy & hdf_own),
-	.sdc_done(sdc_done & hdf_own),
-	.sdc_error(sdc_error),
-	.sdc_byte_in_strobe(sdc_byte_in_strobe & hdf_own),
-	.sdc_byte_addr(sdc_byte_addr),
-	.sdc_byte_in_data(sdc_byte_in_data),
-	.sdc_byte_out_data(hdf_out_data),
-
-	.led()
-);
+// the CF card slot is not used (nanomig-aga: no CF card, the HDD is the MiST scheme): the card in reset,
+// no cycles, the bus not driven
+assign WA = 3'd0;
+assign WCS_N = 2'b11;
+assign WRD_N = 1'b1;
+assign WWR_N = 1'b1;
+assign WRESET_N = 1'b0;
+assign WD = 16'bzzzzzzzzzzzzzzzz;
 
 //---------- Fast RAM: the sdram at clk_sys, its clock inverted ------------
 
@@ -675,6 +622,7 @@ reg [15:0] sram_d = 16'd0;
 reg        sram_drive = 1'b0;
 reg [1:0]  sram_wr_n = 2'b11; // [1] high byte MD[15:8], [0] low byte MD[7:0]
 reg [1:0]  sram_rd_n = 2'b11;
+reg [15:0] w48_1 = 16'd0, w48_2 = 16'd0; // AGA: words A+1, A+2 of a read
 
 // rom loader: one byte per ROMLOAD_WR, at least ~250 ns apart. The ioctl loader (the Kickstart
 // file) uses the same signals with the file offset as the address: it goes to segment 7, and a
@@ -739,11 +687,29 @@ always @(posedge clk_sys) begin
 					sram_drive <= 1'b1;
 					sram_wr_n <= { _ram_bhe, _ram_ble };
 				end
+				else if (sram_rd_n == 2'b00)
+					sram_a[1:0] <= sram_a[1:0] + 2'd1;  // AGA: word A+1
+			end
+			2'd2: begin
+				if (sram_rd_n == 2'b00) begin
+					w48_1 <= MD;
+					sram_a[1:0] <= sram_a[1:0] + 2'd1;  // A+2
+				end
 			end
 			2'd3: begin
 				sram_wr_n <= 2'b11;
+				if (sram_rd_n == 2'b00) begin
+					w48_2 <= MD;
+					sram_a[1:0] <= sram_a[1:0] + 2'd1;  // A+3
+				end
 			end
 		endcase
+		// A+3 is taken at the cyc 0 edge of the next cycle (sram_rd_n is still that of the read;
+		// the new address goes out at the same edge). Denise takes data16 at clk7_en (the cyc 3
+		// edge) and { data16, chip48 } into BPLxDAT at the clk7n_en two clocks later (the cyc 1
+		// edge of the next cycle), so chip48 is set one clock before it and holds for 4 clocks.
+		if (cyc == 2'd0 && sram_rd_n == 2'b00)
+			chip48 <= { w48_1, w48_2, MD };
 	end
 end
 
@@ -782,7 +748,7 @@ wire video_de = (hcnt >= H_START) && (hcnt < H_START + 720) && (vcnt >= V_START)
 reg [23:0] hdmi_rgb;
 reg hdmi_hs, hdmi_vs, hdmi_de;
 always @(posedge clk_sys) begin
-	hdmi_rgb <= !video_de ? 24'h000000 : { red, red, green, green, blue, blue };
+	hdmi_rgb <= !video_de ? 24'h000000 : { red, green, blue };
 	hdmi_hs <= hs;
 	hdmi_vs <= vs;
 	hdmi_de <= video_de;
@@ -791,14 +757,17 @@ end
 //---------- Audio ------------
 
 // the A500 low-pass (4.5 kHz) and 16-bit signed samples at the NanoMig level (full scale -6 dB)
-wire [15:0] audio_l, audio_r;
+wire [15:0] paula_l, paula_r;
 audio_filter audio_filter(
 	.clk(clk_sys),
 	.in_l(audio_left),
 	.in_r(audio_right),
-	.out_l(audio_l),
-	.out_r(audio_r)
+	.out_l(paula_l),
+	.out_r(paula_r)
 );
+
+// karabas (nanomig-aga): no CD audio (no ATAPI, see ide.v)
+wire [15:0] audio_l = paula_l, audio_r = paula_r;
 
 // level meters of the mcu
 audio_peaks audio_peaks(
@@ -823,6 +792,9 @@ kg_l2_osd_overlay osd (
 	.rgb_o(osd_rgb), .hs_o(osd_hs), .vs_o(osd_vs), .de_o(osd_de)
 );
 
+// karabas (nanomig-aga): OUTPUT_REG: the TMDS words registered before the serializers (one clock of
+// latency, the same for the three channels), as in the other cores near 99 % slices. Build 26120203 routed
+// with it; whether it helps routing here was not shown (without it the same netlist was not tried)
 // VGA through the video DAC (no HDMI on Go): the OSD output registered once more
 reg [23:0] vga_rgb = 24'h000000;
 reg vga_hs = 1'b1, vga_vs = 1'b1;

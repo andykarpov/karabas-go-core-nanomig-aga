@@ -14,14 +14,10 @@
         "minig": {"link": 2, "build": "26120203", "bitstream": "karabas_minig.bin"}
     },
     "osd": [
-    {"type": "F", "name": "DF0", "slot": 0, "extensions": ".adf", "hotkey": "Menu+F1", "physical": 1, "boards": ["go"]},
-    {"type": "F", "name": "DF1", "slot": 1, "extensions": ".adf", "hotkey": "Menu+F2", "physical": 1, "boards": ["go"]},
-    {"type": "F", "name": "DF2", "slot": 2, "extensions": ".adf", "hotkey": "Menu+F3", "physical": 1, "page": 1, "boards": ["go"]},
-    {"type": "F", "name": "DF3", "slot": 3, "extensions": ".adf", "hotkey": "Menu+F4", "physical": 1, "page": 1, "boards": ["go"]},
-    {"type": "F", "name": "DF0", "slot": 0, "extensions": ".adf", "hotkey": "Menu+F1", "boards": ["mini", "minig"]},
-    {"type": "F", "name": "DF1", "slot": 1, "extensions": ".adf", "hotkey": "Menu+F2", "boards": ["mini", "minig"]},
-    {"type": "F", "name": "DF2", "slot": 2, "extensions": ".adf", "hotkey": "Menu+F3", "page": 1, "boards": ["mini", "minig"]},
-    {"type": "F", "name": "DF3", "slot": 3, "extensions": ".adf", "hotkey": "Menu+F4", "page": 1, "boards": ["mini", "minig"]},
+    {"type": "F", "name": "DF0", "slot": 0, "extensions": ".adf", "hotkey": "Menu+F1"},
+    {"type": "F", "name": "DF1", "slot": 1, "extensions": ".adf", "hotkey": "Menu+F2"},
+    {"type": "F", "name": "DF2", "slot": 2, "extensions": ".adf", "hotkey": "Menu+F3", "page": 1},
+    {"type": "F", "name": "DF3", "slot": 3, "extensions": ".adf", "hotkey": "Menu+F4", "page": 1},
     {"type": "F", "name": "HDF0", "slot": 4, "extensions": ".hdf", "hotkey": "Menu+F5", "page": 1},
     {"type": "FL", "name": "Kickstart", "slot": 7, "extensions": ".rom", "dir": "/amiga", "filename": "kick1200.rom", "autoload": 1, "page": 2},
     {"type": "S", "name": "Chipset", "options": ["OCS-A500", "OCS-A1000", "ECS", "AGA"], "default": 3, "page": 2},
