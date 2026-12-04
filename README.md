@@ -19,20 +19,23 @@ The core file is in `src/`. It contains no Kickstart or other copyrighted data. 
 the A500 core (`nanomig.kg`): both can be on the SD card.
 
 **State:** tested on a Mini G (Workbench 3.1 from an HDF, AGA screens of the OS, AGA demos with
-sound). The Go and the Mini builds have not been on a board yet.
+sound, the bitfield instructions, 64-pixel sprites). The Go and the Mini builds have not been on a
+board yet.
+
+**No floppy drives** (since build 26120303): they made room for the bitfield instructions of the
+68020 and the wide AGA sprites. Software runs from an HDF image, see [Hard disk](#hard-disk).
 
 ## What it does
 
 - **CPU:** 68020 (TG68K, as a 68EC020: 24-bit addresses) at about the speed of an A1200 (SysInfo:
-  1.4 MIPS). No FPU, no MMU, no bitfield instructions (left out for room, see below).
+  1.4 MIPS), with the bitfield instructions. No FPU, no MMU.
 - **Chipset:** AGA (Alice / Lisa: 8 bitplanes, 256 colours of a 24-bit palette, HAM8, the 64-bit
-  bitplane fetch FMODE 3), or ECS, OCS-A500, OCS-A1000 (OSD item Chipset).
+  bitplane fetch FMODE 3, sprites of 16, 32 or 64 pixels), or ECS, OCS-A500, OCS-A1000 (OSD item Chipset).
 - **Memory:** Chip RAM 512 KB to 2 MB, Slow RAM ("trapdoor" RAM at $C00000) none to 1.5 MB,
   Fast RAM (Zorro II, autoconfig) none, 2, 4 or 8 MB. Chip and Slow RAM are in the SRAM of the
   board, Fast RAM in its SDRAM.
 - **Kickstart:** any 256 or 512 KB Kickstart ROM file from the SD card, `/amiga/kick1200.rom` by
   default.
-- **Floppy drives:** DF0 to DF3, ADF images on the SD card, read and write.
 - **Hard disk:** IDE as in the A600 / A1200 (Gayle), one drive: an HDF image on the SD card.
 - **Clock:** the battery-backed clock of an A500 with a memory expansion (MSM6242B), kept by the
   clock of the board.
@@ -41,11 +44,10 @@ sound). The Go and the Mini builds have not been on a board yet.
   colour.
 - **Audio:** Paula stereo with the 4.5 kHz low-pass filter of the Amiga.
 
-Left out to fit the FPGA: the bitfield instructions of the 68020 (BFxxx), sprites wider than 16
-pixels (AGA sprites of 32 / 64 pixels are shown 16 wide), a second IDE drive, the CF card slot,
-CD-ROM (ATAPI), the serial port, HDMI audio (the HDMI output is DVI: sound comes from the DAC /
-analog output of the board) and, on the Go, the physical floppy drive. Not there either: an FPU,
-an MMU, a turbo floppy, extended ADFs / IPF / SCP images, HD floppies, the parallel port, RTG.
+Left out to fit the FPGA: the floppy drives (ADF images and, on the Go, the physical drive), a
+second IDE drive, the CF card slot, CD-ROM (ATAPI), the serial port, HDMI audio (the HDMI output is
+DVI: sound comes from the DAC / analog output of the board). Not there either: an FPU, an MMU, the
+parallel port, RTG. The A500 core `nanomig.kg` has the floppy drives.
 
 ## Getting started
 
@@ -53,22 +55,20 @@ an MMU, a turbo floppy, extended ADFs / IPF / SCP images, HD floppies, the paral
    board. The hard disk needs the board firmware
    [v26120223](https://github.com/andykarpov/karabas-go-firmware/releases/tag/v26120223) or later.
 2. Put a Kickstart ROM on the SD card as `/amiga/kick1200.rom` (see [Kickstart](#kickstart)).
-3. Put your ADF and HDF images on the SD card, for example into `/amiga`.
+3. Put an HDF image with Workbench (see [Preparing an HDF image](#preparing-an-hdf-image)) on the
+   SD card, for example into `/amiga`.
 4. Choose Nanomig AGA in the core menu. The Amiga starts with the Kickstart and waits for a disk:
-   open the OSD with **Menu+Esc**, choose an image for DF0 (or press **Menu+F1**) or an HDF image
-   for HDF0 (**Menu+F5**).
+   open the OSD with **Menu+Esc** and choose the HDF image for HDF0 (or press **Menu+F5**).
 
 "Menu" is the Windows key of the keyboard.
 
 ## OSD menu
 
-**Menu+Esc** opens and closes the menu (on a joystick: Start+C). The main page has DF0 and DF1 and the sub-menus **Drives ►** and **System ►**: Enter or Right opens one, Esc goes back. The hotkeys work from any page. The items:
+**Menu+Esc** opens and closes the menu (on a joystick: Start+C). The main page has HDF0 and the sub-menu **System ►**: Enter or Right opens it, Esc goes back. The hotkeys work from any page. The items:
 
 | Item | Page | Values | Hotkey |
 |---|---|---|---|
-| DF0, DF1 | main | ADF image of the floppy drive | Menu+F1, Menu+F2 |
-| DF2, DF3 | Drives | ADF image of the floppy drive | Menu+F3, Menu+F4 |
-| HDF0 | Drives | HDF image of the IDE drive | Menu+F5 |
+| HDF0 | main | HDF image of the IDE drive | Menu+F5 |
 | Kickstart | System | Kickstart ROM file | |
 | Chipset | System | OCS-A500 / OCS-A1000 / ECS / AGA | |
 | Chip RAM | System | 512K / 1M / 1.5M / 2M | |
@@ -81,9 +81,7 @@ an MMU, a turbo floppy, extended ADFs / IPF / SCP images, HD floppies, the paral
 - The settings and the chosen images are saved in the core file and come back at the next start.
 - Chipset and memory take effect at the next reset (Reset item, Ctrl+Alt+Del or F12).
 - In the file browser of an image item, Enter chooses a file, Esc goes back. **Del** or
-  **Backspace** on the item, or `[ Eject ]` at the top of the browser, removes the image. The
-  browser of an empty drive opens where the last image was chosen, on the file after it (disk 2
-  after disk 1).
+  **Backspace** on the item, or `[ Eject ]` at the top of the browser, removes the image.
 - **Ctrl+Alt+Backspace** (joystick: Start+X) restarts the board and goes back to the core menu.
 
 ## Kickstart
@@ -108,27 +106,23 @@ its start and whenever another file is chosen; the Amiga is held in reset while 
 ## AGA and the 68020
 
 - Software for the A1200 runs as on an A1200 with a 68EC020 and no Fast RAM (or with Fast RAM in
-  the Zorro II space, if chosen). Some programs need the bitfield instructions (BFEXTU, BFINS ...)
-  of the 68020; those stop with "Software Failure" (illegal instruction, for example 0000 0004).
-- AGA sprites are 16 pixels wide here (as OCS sprites): games and demos with wide sprites show them
-  cut.
+  the Zorro II space, if chosen), bitfield instructions (BFEXTU, BFINS ...) included.
+- AGA sprites of 16, 32 and 64 pixels (FMODE).
 - Tested screen modes: PAL Lores / Hires with 2 to 256 colours, HAM6 and HAM8 (MultiView, demos).
   The output is always the 15 kHz picture doubled to 31 kHz; the 31 kHz monitor modes of the A1200
   (Multiscan, DblPAL, Productivity) have not been tried.
 - With Chipset ECS / OCS the core is an A500 / A600 with a 68020.
 
-## Floppy disks
+## No floppy disks
 
-- The images are ADF files of 880 KB (DD). Up to four drives.
-- An image chosen in the OSD is a disk put into the drive; the Amiga notices the change as with a
-  real drive. Writes go to the ADF on the SD card.
-- **Number of drives:** DF0 is always there. DF1 to DF3 exist up to the highest drive with an image
-  when the Amiga is reset (Kickstart looks for the drives only at its start). So to have a DF1,
-  choose an image for it and reset. An empty drive costs Chip RAM, and some games do not run with
-  external drives at all, so leave DF1-DF3 empty for those.
-- The floppy speed is that of a real drive. The sectors come from the SD card through the
-  microcontroller of the board.
-- Disk change: Menu+F1 ... Menu+F4 opens the browser of the drive right away.
+The core has no floppy drives: ADF images cannot be used. DF0 is an empty drive for the Amiga (no
+disk). Ways to run floppy software from the hard disk:
+
+- **WHDLoad** installs of games and demos (most A1200 games have one).
+- Programs that come as files (demos from Aminet and the like): copy them onto the HDF.
+- An ADF as a virtual drive inside AmigaOS (for example `diskimage.device`; not tested here).
+- Files can be put onto an HDF on a PC with WinUAE / FS-UAE, or with
+  [amitools](https://github.com/cnvogelg/amitools) (`xdftool image.hdf write file`).
 
 ## Hard disk
 
@@ -139,37 +133,32 @@ later). It needs a Kickstart with `scsi.device` (3.1 of the A1200 or A600, 2.05 
 - An HDF image with an RDB ("full drive" / "RDB" hardfile) has its own partitions and geometry.
   For a plain "partition" hardfile without an RDB the firmware makes up an RDB of one partition, as
   the MiST does (not tested here).
-- Choosing another HDF0 image resets the Amiga (not yet checked on a board).
+- Choosing another HDF0 image resets the Amiga: it starts from the new image.
 - Use partitions within the first 4 GB: `scsi.device` of Kickstart 3.1 cannot go past 4 GB.
 
 ### Preparing an HDF image
 
-- **An empty HDF image** of, say, 512 MB, partitioned and formatted on the Amiga itself with
-  HDToolBox (see below):
-  - Linux / macOS: `truncate -s 512M wb31.hdf` (or `dd if=/dev/zero of=wb31.hdf bs=1M count=512`).
-  - Windows: `fsutil file createnew wb31.hdf 536870912`, or "Create hardfile" in WinUAE.
-- **Prepared on a PC:** an HDF made and installed in WinUAE or FS-UAE (an A1200 configuration:
-  68020, Kickstart 3.1, the IDE drive of the A600 / A1200 / Gayle, the hardfile in "full drive /
-  RDB" mode) can be copied to the SD card and used as HDF0.
+- **Prepared on a PC (the way to go):** make an HDF and install Workbench in WinUAE or FS-UAE
+  (an A1200 configuration: 68020, Kickstart 3.1, the IDE drive of the A600 / A1200 / Gayle, the
+  hardfile in "full drive / RDB" mode), then copy it to the SD card and choose it as HDF0. The
+  core has no floppy drive, so Workbench cannot be installed from the ADFs on the board itself.
 - Copy big images to the SD card with a card reader, not over the USB mass storage of the board.
 
-### Installing Workbench 3.1 on a hard disk
+### Installing Workbench 3.1 in WinUAE
 
 You need Kickstart 3.1 and the Workbench 3.1 ADFs (Install, Workbench, Locale, Extras, Fonts,
 Storage).
 
-1. OSD: Kickstart = the 3.1 ROM; HDF0 = an empty HDF. Fast RAM 2M or more helps. DF0 =
-   Install3.1.adf. Reset.
-2. The Amiga boots the Install disk. Open the disk, the drawer HDTools, start HDToolBox.
-3. The drive is listed as "Unknown". Change Drive Type, Define New, Read Configuration, OK, OK.
-4. Partition Drive: for example DH0 of 200 MB for the system and DH1 of the rest. The file system
-   is the Fast File System; MaxTransfer 0x1FE00 is a safe value for IDE (Advanced Options, Change
-   File System). OK, then Save Changes to Drive, quit HDToolBox.
-5. Reset (OSD). On the Workbench of the Install disk: select the icon DH0:NDOS, menu Icons,
-   Format Disk, name it "Workbench", Quick Format, Format. The same for DH1.
-6. Open the drawer Install3.1, the icon of your language, Install, follow it, install to DH0:.
-   Put in the disks it asks for with Menu+F1 (Workbench3.1, Locale, Extras, Fonts, Storage).
-7. Eject DF0 (Menu+F1, `[ Eject ]`) and reset: the Amiga starts from the hard disk.
+1. WinUAE: A1200 with Kickstart 3.1; Hard drives, "Add Hardfile", Create hardfile (for example
+   512 MB), controller "A600/A1200/A4000 IDE", full drive (RDB). DF0 = Install3.1.adf. Start.
+2. On the Install disk: drawer HDTools, HDToolBox. The drive is listed as "Unknown". Change Drive
+   Type, Define New, Read Configuration, OK, OK.
+3. Partition Drive: for example DH0 of 200 MB for the system and DH1 of the rest, Fast File
+   System; MaxTransfer 0x1FE00 is a safe value for IDE (Advanced Options, Change File System).
+   Save Changes to Drive, quit HDToolBox, reset.
+4. Format DH0:NDOS (menu Icons, Format Disk, name "Workbench", Quick Format) and DH1.
+5. Drawer Install3.1, your language, Install to DH0:, put in the disks it asks for.
+6. Copy the HDF file to the SD card of the board and choose it as HDF0.
 
 ## Keyboard
 
@@ -190,7 +179,7 @@ The USB keyboard is an Amiga keyboard. The keys that differ:
 | F12 | reset of the Amiga while it is held |
 | Numeric keypad | numeric keypad |
 
-The Windows keys are also the Menu key of the board: Menu+Esc, Menu+F1 ... F6 go to the OSD, not to
+The Windows keys are also the Menu key of the board: Menu+Esc, Menu+F5 go to the OSD, not to
 the Amiga. The key repeat is that of AmigaOS (the keyboard does not repeat keys itself).
 
 Reset: **F12** (held), **Ctrl+Alt+Del** or the OSD item Reset.
