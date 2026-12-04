@@ -2,7 +2,7 @@
 # Command line build of the Mini G core (the same steps as the ISE 14.7 project navigator).
 # nanomig-aga: map with -global_opt area -lc area (AGA + 68020: 14.7k LUTs without, 13.7k with)
 # Usage: ./build_minig.sh [xst|impl|core]   (default: all steps)
-# MAP_T=n: the map cost table (default 2)
+# MAP_T=n: the map cost table (default 2; 26120302: -t 2 Route:463, -t 3 routed; 26120303: -t 3 stuck in phase 4, -t 2 routed)
 set -e
 cd "$(dirname "$0")"
 STEP=${1:-all}

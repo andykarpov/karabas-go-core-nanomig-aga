@@ -241,14 +241,14 @@ TG68KdotC_Kernel
 // is hard coded for full configurability (all configs set to 2)
 #(
 	// karabas: a fixed 68020 (Amiga 1200, 68EC020: 24-bit addresses); not switchable, which costs
-	// less than the switchable (2) variants. No bitfield instructions (they trap as illegal):
-	// ~800 LUTs that the XC6SLX25 does not have; the 32-bit MUL / DIV are built
+	// less than the switchable (2) variants. The bitfield instructions (~800 LUTs) fit since the
+	// floppies are gone (paula.v); the 32-bit MUL / DIV are built
 	.sr_read(1),        // 0=>user,   1=>privileged,    2=>switchable with CPU(0)
 	.vbr_stackframe(1), // 0=>no,     1=>yes/extended,  2=>switchable with CPU(0)
 	.extaddr_mode(1),   // 0=>no,     1=>yes,           2=>switchable with CPU(1)
 	.mul_mode(1),       // 0=>16Bit,  1=>32Bit,         2=>switchable with CPU(1),  3=>no MUL,
 	.div_mode(1),       // 0=>16Bit,  1=>32Bit,         2=>switchable with CPU(1),  3=>no DIV,
-	.bitfield(0)        // 0=>no,     1=>yes,           2=>switchable with CPU(1)
+	.bitfield(1)        // 0=>no,     1=>yes,           2=>switchable with CPU(1)
 )
 `endif
 cpu_inst_p

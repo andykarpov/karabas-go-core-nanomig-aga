@@ -244,60 +244,28 @@ paula_intcontroller pi1
 	._ipl(_ipl)
 );
 
-//instantiate floppy controller / flashdrive host interface
-paula_floppy #(.FLOPPY_EXT(FLOPPY_EXT)) pf1
-(
-	.clk(clk),
-	.clk7_en (clk7_en),
-	.clk7n_en (clk7n_en),
-	.reset(reset),
-	.ntsc(ntsc),
-	.sof(sof),
-	.enable(dsken),
-	.reg_address_in(reg_address_in),
-	.data_in(data_in),
-	.data_out(diskdata_out),
-	.dmal(disk_dmal),
-	.dmas(disk_dmas),
-	._step(_step),
-	.direc(direc),
-	._sel(_sel),
-	.side(side),
-	._motor(_motor),
-	._track0(_track0),
-	._change(_change),
-	._ready(_ready),
-	._wprot(_wprot),
-	.index(index),
-	.blckint(blckint),
-	.syncint(syncint),
-	.wordsync(adkcon[10]),
-	.fdd_led(fdd_led),
-	.floppy_drives(floppy_drives),
-	.floppy_wrprot(floppy_wrprot),
-
-        // sd card interface for floppy disk emulation
-        .sdc_image_mounted(sdc_image_mounted),
-        .sdc_image_size(sdc_image_size),           // length of image file
-        .sdc_rd(sdc_rd),
-        .sdc_wr(sdc_wr),
-        .sdc_sector(sdc_sector),
-        .sdc_busy(sdc_busy),
-        .sdc_done(sdc_done),
-	.sdc_byte_in_strobe(sdc_byte_in_strobe),
-	.sdc_byte_addr(sdc_byte_addr),
-	.sdc_byte_in_data(sdc_byte_in_data),
-        .sdc_byte_out_data(sdc_byte_out_data),
-
-	.precomp(adkcon[14:13]),
-	.floppy_ext(floppy_ext),
-	.floppy_ext_chg(floppy_ext_chg),
-	.fdd_in(fdd_in),
-	.fdd_out(fdd_out),
-	.fdd_chng_req(fdd_chng_req),
-	.fdd_chng_in(fdd_chng_in),
-	.fdd_dbg(fdd_dbg)
-);
+// karabas (nanomig-aga): no floppy drives, to fit the bitfield instructions of the 68020 into the
+// XC6SLX25 (paula_floppy + its fifo + the image mounter were ~1000 LUTs). DF0 is an empty drive:
+// selected, it is ready (the ID of DF1-DF3 reads "no drive"), at track 0, write protected, and
+// _CHNG stays low (no disk); no index, no disk dma, DSKBYTR / DSKDATR read 0.
+assign diskdata_out = 16'h0000;
+assign disk_dmal = 1'b0;
+assign disk_dmas = 1'b0;
+assign _track0 = &_sel;
+assign _change = &_sel;
+assign _ready = _sel[0];
+assign _wprot = &_sel;
+assign index = 1'b0;
+assign fdd_led = 1'b0;
+assign blckint = 1'b0;
+assign syncint = 1'b0;
+assign sdc_rd = 4'b0000;
+assign sdc_wr = 4'b0000;
+assign sdc_sector = 32'd0;
+assign sdc_byte_out_data = 8'h00;
+assign fdd_out = 8'h00;
+assign fdd_chng_req = 3'b000;
+assign fdd_dbg = 32'd0;
 
 //instantiate audio controller
 paula_audio ad1
