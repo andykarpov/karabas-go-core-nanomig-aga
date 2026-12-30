@@ -238,6 +238,7 @@ kg_mcu2 #(
 	.ENABLE_HDD(1),      // the IDE drives (HDF0 slot 4): target 09, the firmware runs the ATA commands
 	.IMG_OUT_LATENCY(3),
 	.ENABLE_RTC(1),      // rtc_mode 3: the MSM6242B of minimig
+	.RTC_FIFO_AW(8),     // SetClock writes the 13 registers in a row: 8 places could lose some
 	.ENABLE_AUX(1),      // the level meters of the dot matrix
 	.ENABLE_FT(0),
 	.ENABLE_SD2(0)
